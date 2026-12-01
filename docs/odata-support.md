@@ -454,7 +454,7 @@ Rejected with `501 Not Implemented`:
 - V4's `$deltatoken` in V2, which has `!deltatoken`
 - the parts of `$apply` listed under [Aggregation](#aggregation-apply)
 - any `$format` other than JSON
-- `$expand=*/$ref` and `$expand=*($levels=n)`: `$ref` and `$levels` in `$expand`
+- `$expand=*/$ref`, and `$levels` in `$expand`: `*($levels=n)`, `Items($levels=2)`, `Items($levels=max)`. A `$levels` that is neither a positive integer nor `max` is a `400`
 - a `$batch` in OData 4.01's JSON format: send it as `multipart/mixed`, as UI5 does
 - the `/$value` of an entity (a media resource's content): only a property's `/$value` is served
 - the `$filter` functions listed under [Query options](#query-options)

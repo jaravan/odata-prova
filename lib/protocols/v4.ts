@@ -281,6 +281,15 @@ function applyNestedOptions(node: QueryNode, text: string): void {
       case "$compute":
         node.compute = parseCompute(value);
         break;
+      // Valid OData (a positive integer or max) that the server doesn't run: a 501, not the
+      // 400 of an option OData doesn't have
+      case "$levels":
+        if (!/^(?:[1-9]\d*|max)$/.test(value))
+          throw new HttpError(
+            400,
+            `$levels must be a positive integer or max, got ${value}`,
+          );
+        throw new HttpError(501, "$levels in $expand is not supported");
       default:
         throw new HttpError(400, `Unsupported $expand option: ${name}`);
     }

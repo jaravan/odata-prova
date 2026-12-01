@@ -45,6 +45,27 @@ describe("$expand=*", () => {
     }
   });
 
+  it("$levels on a named navigation is a 501, at any depth; a $levels that isn't one is a 400", async () => {
+    for (const expand of [
+      "Items($levels=2)",
+      "Items($levels=max)",
+      "Items($expand=PurchaseOrder($levels=1))",
+    ]) {
+      const r = await get(`${s.v4}/PurchaseOrderSet?$expand=${expand}`);
+      assert.equal(r.status, 501, expand);
+      assert.equal(r.body.error.code, "NotImplemented", expand);
+      assert.match(r.body.error.message, /\$levels/, expand);
+    }
+    for (const expand of [
+      "Items($levels=x)",
+      "Items($levels=0)",
+      "Items($bogus=1)",
+    ]) {
+      const r = await get(`${s.v4}/PurchaseOrderSet?$expand=${expand}`);
+      assert.equal(r.status, 400, expand);
+    }
+  });
+
   it("with $apply, on the entities it leaves", async () => {
     const r = await get(
       `${s.v4}/PurchaseOrderSet?$apply=filter(PurchaseOrderId eq '4500000001')&$expand=*`,
