@@ -214,6 +214,13 @@ function parseExpand(text: string | undefined, node: QueryNode): void {
         501,
         `$expand=${item.trim()} is not supported: only * on its own`,
       );
+    // Nav/$ref, the links rather than the entities: valid OData the server doesn't run. $ref
+    // ends the path, so with a segment after it the path is the mistake (a 400 further on).
+    if (/(?:^|\/)\$ref$/.test(name.trim()))
+      throw new HttpError(
+        501,
+        `$expand=${item.trim()} is not supported: $ref in $expand`,
+      );
     const child = addExpandPath(node, name.trim());
     if (options !== undefined) applyNestedOptions(child, options);
   }

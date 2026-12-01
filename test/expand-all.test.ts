@@ -66,6 +66,24 @@ describe("$expand=*", () => {
     }
   });
 
+  it("Nav/$ref is a 501 in V4, at any depth and with options; V2, which has no $ref there, a 400", async () => {
+    for (const expand of [
+      "Items/$ref",
+      "Items/$ref($top=1)",
+      "Items($expand=PurchaseOrder/$ref)",
+    ]) {
+      const r = await get(`${s.v4}/PurchaseOrderSet?$expand=${expand}`);
+      assert.equal(r.status, 501, expand);
+      assert.equal(r.body.error.code, "NotImplemented", expand);
+      assert.match(r.body.error.message, /\$ref/, expand);
+    }
+    // $ref ends a path: a segment after it is a mistake
+    const after = await get(`${s.v4}/PurchaseOrderSet?$expand=Items/$ref/Foo`);
+    assert.equal(after.status, 400);
+    const v2 = await get(`${s.v2}/PurchaseOrderSet?$expand=Items/$ref`);
+    assert.equal(v2.status, 400);
+  });
+
   it("with $apply, on the entities it leaves", async () => {
     const r = await get(
       `${s.v4}/PurchaseOrderSet?$apply=filter(PurchaseOrderId eq '4500000001')&$expand=*`,
