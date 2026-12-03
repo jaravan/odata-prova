@@ -214,6 +214,19 @@ function parseExpand(text: string | undefined, node: QueryNode): void {
         501,
         `$expand=${item.trim()} is not supported: only * on its own`,
       );
+    // Nav/$ref, the links rather than the entities: valid OData the server doesn't run. $ref
+    // ends the path, so with a segment after it the path is the mistake (a 400 further on).
+    if (/(?:^|\/)\$ref$/.test(name.trim()))
+      throw new HttpError(
+        501,
+        `$expand=${item.trim()} is not supported: $ref in $expand`,
+      );
+    // Nav/$count, the related entities' count instead of them (OData 4.01): the same
+    if (/(?:^|\/)\$count$/.test(name.trim()))
+      throw new HttpError(
+        501,
+        `$expand=${item.trim()} is not supported: $count in $expand`,
+      );
     const child = addExpandPath(node, name.trim());
     if (options !== undefined) applyNestedOptions(child, options);
   }
@@ -281,6 +294,15 @@ function applyNestedOptions(node: QueryNode, text: string): void {
       case "$compute":
         node.compute = parseCompute(value);
         break;
+      // Valid OData (a positive integer or max) that the server doesn't run: a 501, not the
+      // 400 of an option OData doesn't have
+      case "$levels":
+        if (!/^(?:[1-9]\d*|max)$/.test(value))
+          throw new HttpError(
+            400,
+            `$levels must be a positive integer or max, got ${value}`,
+          );
+        throw new HttpError(501, "$levels in $expand is not supported");
       default:
         throw new HttpError(400, `Unsupported $expand option: ${name}`);
     }
@@ -352,13 +374,12 @@ function serialize(
 ): Record<string, unknown> {
   const out: Record<string, unknown> = {};
   const selectAll = !node.select || node.select.has("*");
-  // Without its whole key, an entity says which it is (OData 4.01 JSON Format, 4.5.8)
-  if (!selectAll && type.keys.some((k) => !node.select?.has(k)))
-    out["@odata.id"] = svc.entityUri(setName, type, row);
   const etag = svc.etag(setName, row);
   if (etag) out["@odata.etag"] = etag;
   for (const p of Object.values(type.properties)) {
-    if (selectAll || node.select?.has(p.name))
+    // An entity's key is always in it, whatever $select says, as CAP has it: UI5's V4 model
+    // reads which entity it is from its key properties, and fails without them
+    if (selectAll || node.select?.has(p.name) || type.keys.includes(p.name))
       out[p.name] = toWire(row[p.name], p, opts);
     else {
       const into = pathsInto(p.name, [...(node.select ?? [])]);

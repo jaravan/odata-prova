@@ -1,5 +1,6 @@
 import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
+import path from "node:path";
 import { start, get, send, type TestServer } from "./helpers.ts";
 
 describe("$select is checked against the type", () => {
@@ -76,14 +77,24 @@ describe("$select through a navigation", () => {
       `${s.v4}/${ITEMS}&$select=Material&$expand=PurchaseOrder($select=Status)`,
     );
     const [row] = r.body.value;
-    assert.deepEqual(fields(row), ["Material", "PurchaseOrder"]);
-    assert.deepEqual(fields(row.PurchaseOrder), ["Status"]);
+    // With their keys, which an entity always has
+    assert.deepEqual(fields(row), [
+      "PurchaseOrderId",
+      "ItemPosition",
+      "Material",
+      "PurchaseOrder",
+    ]);
+    assert.deepEqual(fields(row.PurchaseOrder), ["PurchaseOrderId", "Status"]);
   });
 
   it("V4: a navigation may end a $select", async () => {
     const r = await get(`${s.v4}/${ITEMS}&$select=Material,PurchaseOrder`);
     assert.equal(r.status, 200);
-    assert.deepEqual(fields(r.body.value[0]), ["Material"]);
+    assert.deepEqual(fields(r.body.value[0]), [
+      "PurchaseOrderId",
+      "ItemPosition",
+      "Material",
+    ]);
   });
 
   it("V2: only what was selected, at each level", async () => {
@@ -163,8 +174,8 @@ describe("the context URL's select-list", () => {
     });
 });
 
-// OData 4.01 JSON Format, 4.5.8: with minimal metadata, an entity whose key fields are not all
-// in the response carries its id, so a client can tell which entity it is
+// UI5's V4 model reads an entity's key from its key properties ("No key predicate known"
+// without them), and CAP adds them to every $select: so does this server, at every level
 describe("an entity whose $select leaves out its key", () => {
   let s: TestServer;
   before(async () => {
@@ -172,26 +183,47 @@ describe("an entity whose $select leaves out its key", () => {
   });
   after(() => s.close());
 
-  const ORDER = "/odata/v4/T/PurchaseOrderSet('4500000001')";
-
-  it("has its @odata.id, in a collection and on its own", async () => {
+  it("has its key properties anyway, in a collection and on its own", async () => {
     const all = await get(`${s.v4}/PurchaseOrderSet?$select=Supplier&$top=1`);
-    assert.equal(all.body.value[0]["@odata.id"], ORDER);
+    assert.deepEqual(Object.keys(all.body.value[0]), [
+      "PurchaseOrderId",
+      "Supplier",
+    ]);
     const one = await get(
       `${s.v4}/PurchaseOrderSet('4500000001')?$select=Supplier`,
     );
-    assert.equal(one.body["@odata.id"], ORDER);
+    assert.equal(one.body.PurchaseOrderId, "4500000001");
+    assert.equal(one.body["@odata.id"], undefined);
+  });
+
+  it("every part of a key of several, as a draft's (ID, IsActiveEntity)", async () => {
+    const drafts = await start(
+      path.join(import.meta.dirname, "fixtures", "DraftSrv"),
+    );
+    try {
+      const { body } = await get(
+        `${drafts.v4}/Books(ID=b0000000-0000-4000-8000-000000000001,IsActiveEntity=true)?$select=title&$expand=chapters($select=title)`,
+      );
+      assert.equal(body.ID, "b0000000-0000-4000-8000-000000000001");
+      assert.equal(body.IsActiveEntity, true);
+      assert.equal(body.title, "Wuthering Heights");
+      for (const chapter of body.chapters) {
+        assert.ok(chapter.ID, JSON.stringify(chapter));
+        assert.equal(chapter.IsActiveEntity, true);
+      }
+    } finally {
+      await drafts.close();
+    }
   });
 
   it("in an $expand too", async () => {
     const { body } = await get(
       `${s.v4}/PurchaseOrderSet('4500000001')?$expand=Items($select=Material)`,
     );
-    for (const item of body.Items)
-      assert.match(
-        item["@odata.id"],
-        /^\/odata\/v4\/T\/PurchaseOrderItemSet\(/,
-      );
+    for (const item of body.Items) {
+      assert.equal(item.PurchaseOrderId, "4500000001");
+      assert.ok(item.ItemPosition, JSON.stringify(item));
+    }
   });
 
   it("and in a delta, where a changed entity has only what changed", async () => {
@@ -205,19 +237,21 @@ describe("an entity whose $select leaves out its key", () => {
       first.body["@odata.deltaLink"].replace("/odata/v4/T", s.v4),
     );
     const changed = delta.body.value.find(
-      (e: Record<string, unknown>) => e["@odata.id"] === ORDER,
+      (e: Record<string, unknown>) => e.PurchaseOrderId === "4500000001",
     );
     assert.equal(changed?.Status, "Completed", JSON.stringify(delta.body));
   });
 
-  it("but not when the key is selected, or nothing is", async () => {
-    for (const query of [
-      "$select=PurchaseOrderId,Supplier&",
-      "",
-      "$select=*&",
-    ]) {
-      const { body } = await get(`${s.v4}/PurchaseOrderSet?${query}$top=1`);
-      assert.equal(body.value[0]["@odata.id"], undefined, query);
-    }
+  it("but the context URL lists what was asked for", async () => {
+    const { body } = await get(`${s.v4}/PurchaseOrderSet?$select=Supplier`);
+    assert.match(body["@odata.context"], /#PurchaseOrderSet\(Supplier\)$/);
+  });
+
+  it("and $apply's aggregated rows, which have no key, get none", async () => {
+    const { body } = await get(
+      `${s.v4}/PurchaseOrderSet?$apply=groupby((Currency))`,
+    );
+    for (const row of body.value)
+      assert.deepEqual(Object.keys(row), ["Currency"], JSON.stringify(row));
   });
 });

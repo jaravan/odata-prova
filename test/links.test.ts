@@ -12,7 +12,6 @@ import {
   batch,
   batchResponses,
   type TestServer,
-  withoutIds,
 } from "./helpers.ts";
 
 // A many-to-many link with no ReferentialConstraint: Student.Courses and Course.Students
@@ -61,14 +60,19 @@ describe("a navigation through a link set", () => {
     const expanded = await get(
       `${s.v4}/Courses?$expand=Students($select=Name)&$select=Title`,
     );
-    assert.deepEqual(withoutIds(expanded.body.value), [
-      { Title: "Compilers", Students: [{ Name: "Ada" }, { Name: "Linus" }] },
-      { Title: "Kernels", Students: [{ Name: "Ada" }] },
+    const ada = { StudentId: 1, Name: "Ada" };
+    assert.deepEqual(expanded.body.value, [
+      {
+        CourseId: 10,
+        Title: "Compilers",
+        Students: [ada, { StudentId: 2, Name: "Linus" }],
+      },
+      { CourseId: 20, Title: "Kernels", Students: [ada] },
     ]);
     const any = await get(
       `${s.v4}/Students?$filter=Courses/any(c:c/Title eq 'Kernels')&$select=Name`,
     );
-    assert.deepEqual(withoutIds(any.body.value), [{ Name: "Ada" }]);
+    assert.deepEqual(any.body.value, [ada]);
     const v2 = await get(
       `${s.v2}/Students?$expand=Courses&$select=Name,Courses/Title`,
     );

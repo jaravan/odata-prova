@@ -10,7 +10,6 @@ import {
   batch,
   batchResponses,
   type TestServer,
-  withoutIds,
 } from "./helpers.ts";
 import { parseMetadata } from "../lib/metadata.ts";
 
@@ -596,7 +595,10 @@ describe("draft: creating a new entity (V4)", () => {
       `${s.v4}/${draft}?$expand=SiblingEntity,chapters($select=IsActiveEntity)`,
     );
     assert.equal(r.body.SiblingEntity, null);
-    assert.deepEqual(withoutIds(r.body.chapters), [{ IsActiveEntity: false }]);
+    assert.equal(r.body.chapters.length, 1);
+    const [chapter] = r.body.chapters;
+    assert.deepEqual(Object.keys(chapter), ["ID", "IsActiveEntity"]);
+    assert.equal(chapter.IsActiveEntity, false);
     const list = await get(`${s.v4}/Books?${LIST_FILTER}&$select=title`);
     assert.equal(list.body.value.length, 3);
   });
