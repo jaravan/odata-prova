@@ -221,6 +221,12 @@ function parseExpand(text: string | undefined, node: QueryNode): void {
         501,
         `$expand=${item.trim()} is not supported: $ref in $expand`,
       );
+    // Nav/$count, the related entities' count instead of them (OData 4.01): the same
+    if (/(?:^|\/)\$count$/.test(name.trim()))
+      throw new HttpError(
+        501,
+        `$expand=${item.trim()} is not supported: $count in $expand`,
+      );
     const child = addExpandPath(node, name.trim());
     if (options !== undefined) applyNestedOptions(child, options);
   }

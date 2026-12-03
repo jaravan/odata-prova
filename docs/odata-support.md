@@ -455,6 +455,7 @@ Rejected with `501 Not Implemented`:
 - the parts of `$apply` listed under [Aggregation](#aggregation-apply)
 - any `$format` other than JSON
 - `$ref` in `$expand`: `*/$ref`, `Items/$ref`, at any depth and with options (`Items/$ref($top=1)`). V2 has no `$ref` there, so it's a `400`
+- `$count` in `$expand` (OData 4.01): `Items/$count`, with options and at any depth. V2 has none there, so it's a `400`
 - `$levels` in `$expand`: `*($levels=n)`, `Items($levels=2)`, `Items($levels=max)`. A `$levels` that is neither a positive integer nor `max` is a `400`
 - a `$batch` in OData 4.01's JSON format: send it as `multipart/mixed`, as UI5 does
 - the `/$value` of an entity (a media resource's content): only a property's `/$value` is served

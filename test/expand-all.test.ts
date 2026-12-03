@@ -84,6 +84,26 @@ describe("$expand=*", () => {
     assert.equal(v2.status, 400);
   });
 
+  it("Nav/$count is a 501 in V4 (OData 4.01), with options and at any depth; V2 a 400", async () => {
+    for (const expand of [
+      "Items/$count",
+      "Items/$count($filter=Quantity gt 1)",
+      "Items($expand=PurchaseOrder/$count)",
+    ]) {
+      const r = await get(`${s.v4}/PurchaseOrderSet?$expand=${expand}`);
+      assert.equal(r.status, 501, expand);
+      assert.equal(r.body.error.code, "NotImplemented", expand);
+      assert.match(r.body.error.message, /\$count/, expand);
+    }
+    // $count ends a path: a segment after it is a mistake
+    const after = await get(
+      `${s.v4}/PurchaseOrderSet?$expand=Items/$count/Foo`,
+    );
+    assert.equal(after.status, 400);
+    const v2 = await get(`${s.v2}/PurchaseOrderSet?$expand=Items/$count`);
+    assert.equal(v2.status, 400);
+  });
+
   it("with $apply, on the entities it leaves", async () => {
     const r = await get(
       `${s.v4}/PurchaseOrderSet?$apply=filter(PurchaseOrderId eq '4500000001')&$expand=*`,
