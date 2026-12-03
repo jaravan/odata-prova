@@ -368,13 +368,12 @@ function serialize(
 ): Record<string, unknown> {
   const out: Record<string, unknown> = {};
   const selectAll = !node.select || node.select.has("*");
-  // Without its whole key, an entity says which it is (OData 4.01 JSON Format, 4.5.8)
-  if (!selectAll && type.keys.some((k) => !node.select?.has(k)))
-    out["@odata.id"] = svc.entityUri(setName, type, row);
   const etag = svc.etag(setName, row);
   if (etag) out["@odata.etag"] = etag;
   for (const p of Object.values(type.properties)) {
-    if (selectAll || node.select?.has(p.name))
+    // An entity's key is always in it, whatever $select says, as CAP has it: UI5's V4 model
+    // reads which entity it is from its key properties, and fails without them
+    if (selectAll || node.select?.has(p.name) || type.keys.includes(p.name))
       out[p.name] = toWire(row[p.name], p, opts);
     else {
       const into = pathsInto(p.name, [...(node.select ?? [])]);

@@ -4,7 +4,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { parseMetadata } from "../lib/metadata.ts";
-import { start, get, type TestServer, withoutIds } from "./helpers.ts";
+import { start, get, type TestServer } from "./helpers.ts";
 
 // Genres, as CAP's bookshop has them:
 //
@@ -144,13 +144,13 @@ describe("TopLevels", () => {
       `orderby(name desc)/${topLevels(",Levels=2")}`,
       "&$select=ID&$expand=parent($select=name)",
     );
-    assert.deepEqual(withoutIds(r.body.value), [
+    assert.deepEqual(r.body.value, [
       { ID: 6, parent: null },
-      { ID: 7, parent: { name: "Non-Fiction" } },
+      { ID: 7, parent: { ID: 6, name: "Non-Fiction" } },
       { ID: 1, parent: null },
-      { ID: 3, parent: { name: "Fiction" } },
-      { ID: 4, parent: { name: "Fiction" } },
-      { ID: 2, parent: { name: "Fiction" } },
+      { ID: 3, parent: { ID: 1, name: "Fiction" } },
+      { ID: 4, parent: { ID: 1, name: "Fiction" } },
+      { ID: 2, parent: { ID: 1, name: "Fiction" } },
     ]);
   });
 

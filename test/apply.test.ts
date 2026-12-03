@@ -1,7 +1,7 @@
 import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
 import path from "node:path";
-import { start, get, send, type TestServer, withoutIds } from "./helpers.ts";
+import { start, get, send, type TestServer } from "./helpers.ts";
 
 // Decimals as strings, as UI5's V4 model asks for them
 const IEEE754 = { Accept: "application/json;IEEE754Compatible=true" };
@@ -96,17 +96,26 @@ describe("$apply", () => {
         "&$expand=Items($select=Material)&$select=PurchaseOrderId,TotalAmount,UI5__count",
     );
     assert.equal(r.status, 200);
-    assert.deepEqual(withoutIds(r.body.value), [
+    // Each entity has its key, its expanded items too; the aggregated row has none
+    const item = (order: string, position: string, material: string) => ({
+      PurchaseOrderId: order,
+      ItemPosition: position,
+      Material: material,
+    });
+    assert.deepEqual(r.body.value, [
       { UI5__count: "2" },
       {
         PurchaseOrderId: "4500000001",
         TotalAmount: "12500.00",
-        Items: [{ Material: "MAT-1001" }, { Material: "MAT-1002" }],
+        Items: [
+          item("4500000001", "0001", "MAT-1001"),
+          item("4500000001", "0002", "MAT-1002"),
+        ],
       },
       {
         PurchaseOrderId: "4500000004",
         TotalAmount: "2100.00",
-        Items: [{ Material: "MAT-4001" }],
+        Items: [item("4500000004", "0001", "MAT-4001")],
       },
     ]);
 
@@ -115,8 +124,11 @@ describe("$apply", () => {
       "$apply=groupby((Currency),filter($these/aggregate(TotalAmount with sum) gt 50000))" +
         "&$expand=Items($top=1;$select=ItemPosition)&$select=PurchaseOrderId&$top=1",
     );
-    assert.deepEqual(withoutIds(filtered.body.value), [
-      { PurchaseOrderId: "4500000001", Items: [{ ItemPosition: "0001" }] },
+    assert.deepEqual(filtered.body.value, [
+      {
+        PurchaseOrderId: "4500000001",
+        Items: [{ PurchaseOrderId: "4500000001", ItemPosition: "0001" }],
+      },
     ]);
 
     for (const [query, message] of [
