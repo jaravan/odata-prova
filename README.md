@@ -54,7 +54,7 @@ docker run -p 3000:3000 -v "$PWD/MySrv:/models/MySrv:ro" ghcr.io/jaravan/odata-p
 
 The image is built for amd64 and arm64, and tagged by version (e.g. `1.0.1` or `1.0`) and `latest`.
 
-[examples/](examples/) has three services to try: [PurchaseOrderSrv](examples/PurchaseOrderSrv/) (V2, all generated, with mock rules and a function import), [Northwind](examples/Northwind/) (V4, data files and mock rules) and [TripPin](examples/TripPin/) (V4, with actions and functions).
+[examples/](examples/) has three services to try: [PurchaseOrderSrv](examples/PurchaseOrderSrv/) (V2, all generated, with mock rules, a function import and a VAN annotation file), [Northwind](examples/Northwind/) (V4, data files and mock rules) and [TripPin](examples/TripPin/) (V4, with actions and functions).
 
 > [!TIP]
 > **See it in a full project:** [fiori-devstack](https://github.com/jaravan/fiori-devstack) runs V2 and V4 Fiori Elements apps on odata-prova, with Docker Compose or Kubernetes, and OPA tests in CI.
@@ -67,7 +67,7 @@ MySrv/
   data/                # optional, one file per entity set (the others get mock data)
     MyEntitySet.csv    # header row, ; or , separated, quoted as spreadsheets write it (JSON also works)
   annotations/         # optional, annotation files merged into $metadata, such as the service's VAN file
-    MySrv_VAN.xml
+    MySrv_VAN.xml      # any name: every *.xml is merged
   config.json          # optional, mock data rules and what operations change (see docs/mock-data.md, docs/operations.md)
 ```
 
@@ -90,7 +90,7 @@ backend:
 
 Use `/odata/v4/MySrv` for a V4 app. The server also sends CORS headers, so apps can call it directly.
 
-The server serves only the service and its `$metadata`. Annotations your app loads from the system's catalog service (an `IWFND/CATALOGSERVICE` data source in `manifest.json`, such as a Gateway service's VAN file) are served in `$metadata` instead: copy the file the Fiori generator downloaded (`webapp/localService/mainService/<SRV>_VAN.xml`) into the model's `annotations/` folder. The app's own request for it still fails, which doesn't stop it. See [Annotation files](docs/odata-support.md#annotation-files). Annotation files in the app work as usual.
+A V2 app on a Gateway service also loads a VAN annotation file from the system's catalog service, which the server doesn't serve. Copy the one the Fiori generator saved (`webapp/localService/mainService/<SRV>_VAN.xml`) into the model's `annotations/` folder, and its annotations are served in `$metadata` instead, see [Annotation files](docs/odata-support.md#annotation-files). Annotation files in the app work as usual.
 
 ## Configuration
 
