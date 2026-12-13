@@ -90,7 +90,14 @@ backend:
 
 Use `/odata/v4/MySrv` for a V4 app. The server also sends CORS headers, so apps can call it directly.
 
-A V2 app on a Gateway service also loads a VAN annotation file from the system's catalog service, which the server doesn't serve. Copy the one the Fiori generator saved (`webapp/localService/mainService/<SRV>_VAN.xml`) into the model's `annotations/` folder, and its annotations are served in `$metadata` instead, see [Annotation files](docs/odata-support.md#annotation-files). Annotation files in the app work as usual.
+A V2 app on a Gateway service may also load a VAN annotation file from the system's catalog service. Copy the one the Fiori generator saved (`webapp/localService/mainService/<SRV>_VAN.xml`) into the model's `annotations/` folder, and add a backend for the catalog service:
+
+```yaml
+- path: /sap/opu/odata/IWFND/CATALOGSERVICE
+  url: http://localhost:3000
+```
+
+See [Annotation files](docs/odata-support.md#annotation-files). Annotation files in the app work as usual.
 
 ## Configuration
 

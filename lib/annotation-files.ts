@@ -34,6 +34,8 @@ export interface AnnotationFile {
 // What a file added, for the startup log and checkTargets
 export interface MergedFile {
   name: string;
+  // Its text as read, for the catalog service (see catalogAnnotations)
+  xml: string;
   // The targets of its blocks, rewritten as merged
   targets: string[];
   // metadata.xml's annotations it replaced
@@ -305,7 +307,7 @@ function mergeAnnotations(
       references.push(reindent(kept, columnOf(xml, m.index), ""));
     }
 
-    const file: MergedFile = { name, targets: [], overriding: 0 };
+    const file: MergedFile = { name, xml, targets: [], overriding: 0 };
     const blocks = [];
     for (const m of xml.matchAll(element("Annotations"))) {
       const [block] = m;
@@ -405,6 +407,53 @@ function readModelXml(modelDir: string): { xml: string; files: MergedFile[] } {
   );
 }
 
+// The path SAP's catalog service serves an annotation file at, which a V2 app's manifest.json
+// names as a data source: /sap/opu/odata/IWFND/CATALOGSERVICE;v=2/Annotations(TechnicalName=
+// 'ZSRV_VAN',Version='0001')/$value. The technical name, from a decoded path; the Version is
+// ignored, a model folder holding one of each file.
+const CATALOG_PATH =
+  /^\/sap\/opu\/odata\/iwfnd\/catalogservice;v=2\/Annotations\(([^)]*)\)\/\$value\/?$/i;
+
+function catalogName(decodedPath: string): string | undefined {
+  const keys = decodedPath.match(CATALOG_PATH)?.[1];
+  return keys
+    ?.match(/(?:^|,)\s*TechnicalName\s*=\s*'((?:[^']|'')*)'/i)?.[1]
+    .replace(/''/g, "'");
+}
+
+// What the catalog service answers for the technical name: annotations/<name>.xml as written
+// (the name's case aside), as SAP serves the file. Without one, the annotations of the V2
+// $metadata, which carries them already: the app's request is answered rather than failing.
+function catalogAnnotations(
+  name: string,
+  files: MergedFile[],
+  v2Metadata: string,
+): { xml: string; file?: string } {
+  const file = files.find(
+    (f) => f.name.replace(/\.xml$/i, "").toLowerCase() === name.toLowerCase(),
+  );
+  if (file) return { xml: file.xml, file: file.name };
+  // Each element on lines of its own, indented by `by`
+  const elements = (tag: string, by: string) =>
+    [...v2Metadata.matchAll(element(tag))].map(
+      (m) => by + reindent(m[0], columnOf(v2Metadata, m.index), by),
+    );
+  return {
+    xml: [
+      '<?xml version="1.0" encoding="utf-8"?>',
+      `<edmx:Edmx Version="4.0" xmlns:edmx="${EDMX_V4}">`,
+      ...elements("Reference", "  "),
+      "  <edmx:DataServices>",
+      `    <Schema Namespace="${esc(name)}" xmlns="${EDM_V4}">`,
+      ...elements("Annotations", "      "),
+      "    </Schema>",
+      "  </edmx:DataServices>",
+      "</edmx:Edmx>",
+      "",
+    ].join("\n"),
+  };
+}
+
 // The startup log's line for each file
 function describeFiles(files: MergedFile[]): string[] {
   return files.map(
@@ -465,6 +514,8 @@ function checkTargets(model: Model, files: MergedFile[]): string[] {
 }
 
 export {
+  catalogName,
+  catalogAnnotations,
   readAnnotationFiles,
   readModelXml,
   mergeAnnotations,

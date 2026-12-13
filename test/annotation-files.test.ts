@@ -349,13 +349,95 @@ describe("annotation files", () => {
         "(odd)",
       ];
       const [warning, ...more] = checkTargets(parseMetadata(oneLine), [
-        { name: "f.xml", targets: [...known, ...unknown], overriding: 0 },
+        {
+          name: "f.xml",
+          xml: "",
+          targets: [...known, ...unknown],
+          overriding: 0,
+        },
       ]);
       assert.deepEqual(more, []);
       assert.match(
         warning,
         /^annotations\/f\.xml: 7 targets .*N\.Color\/Blue, N\.Address\/Street, N\.Order\/Child, N\.Missing, N\.C\/Customers and 2 more$/,
       );
+    });
+  });
+
+  describe("SAP's catalog service", () => {
+    const CATALOG = "/sap/opu/odata/IWFND/CATALOGSERVICE;v=2";
+    const url = (base: string, name: string) =>
+      `${base}${CATALOG}/Annotations(TechnicalName='${name}',Version='0001')/$value/`;
+
+    it("serves annotations/<name>.xml as written, and logs it once", async () => {
+      const logged: string[] = [];
+      const s = await start(V2_MODEL, { log: (m) => logged.push(m) });
+      const file = fs.readFileSync(
+        path.join(V2_MODEL, "annotations", "ZFLIGHT_SRV_VAN.xml"),
+        "utf8",
+      );
+      for (const name of ["ZFLIGHT_SRV_VAN", "zflight_srv_van"]) {
+        const reply = await get(url(s.base, name));
+        assert.equal(reply.status, 200);
+        assert.match(reply.headers.get("content-type")!, /^application\/xml/);
+        assert.equal(reply.body, file);
+      }
+      assert.deepEqual(
+        logged.filter((l) => l.startsWith("catalog service")),
+        [
+          "catalog service: annotation file ZFLIGHT_SRV_VAN served from annotations/ZFLIGHT_SRV_VAN.xml",
+        ],
+      );
+      await s.close();
+    });
+
+    it("reads the path as a browser may encode it, the keys in any order", async () => {
+      const s = await start(V2_MODEL);
+      const reply = await get(
+        `${s.base}/sap/opu/odata/iwfnd/catalogservice;v=2/Annotations(Version=%270001%27,TechnicalName=%27ZFLIGHT_SRV_VAN%27)/%24value`,
+      );
+      assert.equal(reply.status, 200);
+      assert.match(reply.body as string, /Alias="SAP"/);
+      await s.close();
+    });
+
+    it("without the file, serves the V2 $metadata's annotations", async () => {
+      const logged: string[] = [];
+      const s = await start(fixture("AnnotationsV4"), {
+        log: (m) => logged.push(m),
+      });
+      const reply = await get(url(s.base, "ZORDERS_VAN"));
+      assert.equal(reply.status, 200);
+      const doc = parse(reply.body as string);
+      assert.equal(edmxOf(doc).Version, "4.0");
+      const v2 = parse((await get(`${s.v2}/$metadata`)).body as string);
+      // Every block, from every schema
+      const targets = (d: El) =>
+        children(children(edmxOf(d), "edmx:DataServices")[0], "Schema")
+          .flatMap((schema) => children(schema, "Annotations"))
+          .map((b) => b.Target);
+      assert.ok(targets(doc).length > 0);
+      assert.deepEqual(targets(doc), targets(v2));
+      assert.deepEqual(
+        includes(doc).map((i) => i.Alias),
+        includes(v2).map((i) => i.Alias),
+      );
+      assert.ok(
+        logged.includes(
+          "catalog service: no annotations/ZORDERS_VAN.xml, annotation file ZORDERS_VAN served with the annotations of the V2 $metadata",
+        ),
+        logged.join("\n"),
+      );
+      await s.close();
+    });
+
+    it("answers nothing else of the catalog service", async () => {
+      const s = await start(V2_MODEL);
+      assert.equal(
+        (await get(`${s.base}${CATALOG}/ServiceCollection`)).status,
+        404,
+      );
+      await s.close();
     });
   });
 

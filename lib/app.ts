@@ -5,6 +5,8 @@ import fs from "node:fs";
 import path from "node:path";
 import { parseMetadata } from "./metadata.ts";
 import {
+  catalogAnnotations,
+  catalogName,
   checkTargets,
   describeFiles,
   readModelXml,
@@ -333,6 +335,33 @@ function createApp({
 
   app.get("/healthz", (req, res) =>
     lost ? res.status(503).send(lost.message) : res.status(200).send("ok"),
+  );
+
+  // A V2 app's manifest.json may name an annotation file in SAP's catalog service (a VAN):
+  // answered here, so the app's request doesn't fail (see catalogAnnotations). Logged once
+  // per file, saying where the answer came from.
+  const catalogLogged = new Set<string>();
+  app.get(
+    /^\/sap\/opu\/odata\/iwfnd\/catalogservice;v=2\//i,
+    (req, res, next) => {
+      const name = catalogName(decodeUrl(req.path));
+      if (name === undefined) return next();
+      const { xml, file } = catalogAnnotations(
+        name,
+        annotationFiles,
+        metadata.v2,
+      );
+      if (!catalogLogged.has(name.toLowerCase())) {
+        catalogLogged.add(name.toLowerCase());
+        log(
+          file
+            ? `catalog service: annotation file ${name} served from annotations/${file}`
+            : `catalog service: no annotations/${name}.xml, annotation file ${name} served with the annotations of the V2 $metadata`,
+        );
+      }
+      res.status(200).setHeader("Content-Type", "application/xml");
+      res.end(xml);
+    },
   );
 
   app.get("/", (req, res) =>

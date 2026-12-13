@@ -40,7 +40,7 @@ One model, parsed once at startup, backs a V2 service and a V4 service. Both sha
 | `app.ts`, `batch.ts`                                                             | the Express app: routes, CORS, `$batch`, errors outside the service                  |
 | `service.ts`, `dispatch.ts`                                                      | a request from its path to its answer                                                |
 | `protocol.ts`, `protocols/v2.ts`, `protocols/v4.ts`                              | each protocol's literals, query options and responses                                |
-| `annotation-files.ts`                                                            | merging `annotations/*.xml` into `metadata.xml`, before it's parsed                  |
+| `annotation-files.ts`                                                            | merging `annotations/*.xml` into `metadata.xml`; the catalog service's files         |
 | `metadata.ts`, `navigations.ts`, `operation-views.ts`                            | reading `metadata.xml` into the model                                                |
 | `emit.ts`, `emit-v2.ts`, `emit-v4.ts`, `annotations-v2.ts`, `sap-annotations.ts` | the `$metadata` of the protocol the document wasn't written in                       |
 | `resource-path.ts`, `query.ts`                                                   | the path and its keys, the query options                                             |
