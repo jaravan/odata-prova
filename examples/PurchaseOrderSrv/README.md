@@ -34,4 +34,11 @@ them to `data/`, to edit row by row.
 
 `annotations/PurchaseOrderSrv_VAN.xml` stands for the service's VAN annotation file: the list
 report's columns and filters, the object page, and labels. The server serves it in `$metadata`,
-see [Annotation files](../../docs/odata-support.md#annotation-files).
+and at the catalog service's URL for an app with this backend in `ui5.yaml`:
+
+```yaml
+- path: /sap/opu/odata/IWFND/CATALOGSERVICE
+  url: http://localhost:3000
+```
+
+See [Annotation files](../../docs/odata-support.md#annotation-files).
