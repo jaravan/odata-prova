@@ -42,6 +42,39 @@ for (const name of names) {
   });
 }
 
+describe("examples/PurchaseOrderSrv serves its VAN annotation file", () => {
+  let s: TestServer;
+  before(async () => {
+    s = await start(path.join(MODELS, "PurchaseOrderSrv"));
+  });
+  after(() => s.close());
+
+  it("in V2 and V4, every target found, the Approve button named for each", async () => {
+    assert.deepEqual(s.model.warnings, []);
+    const v2 = (await get(`${s.v2}/$metadata`)).body as string;
+    const v4 = (await get(`${s.v4}/$metadata`)).body as string;
+    for (const xml of [v2, v4]) {
+      assert.match(
+        xml,
+        /<Annotations Target="com\.example\.po\.PurchaseOrder" xmlns="http:\/\/docs\.oasis-open\.org\/odata\/ns\/edm">\s*<Annotation Term="UI\.HeaderInfo">/,
+      );
+      assert.match(
+        xml,
+        /<edmx:Include Namespace="com\.sap\.vocabularies\.UI\.v1" Alias="UI"\/>/,
+      );
+      assert.doesNotMatch(xml, /Target="SAP\./);
+    }
+    assert.match(
+      v2,
+      /Property="Action" String="com\.example\.po\.PurchaseOrderSrv_Entities\/ApprovePurchaseOrder"/,
+    );
+    assert.match(
+      v4,
+      /Property="Action" String="com\.example\.po\.ApprovePurchaseOrder"/,
+    );
+  });
+});
+
 describe("examples/Northwind links products to categories and suppliers", () => {
   let s: TestServer;
   before(async () => {

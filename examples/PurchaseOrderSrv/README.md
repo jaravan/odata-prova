@@ -29,3 +29,9 @@ curl -X POST "http://localhost:3000/odata/v2/PurchaseOrderSrv/ApprovePurchaseOrd
 
 Edit `config.json` while the server runs, and the generated rows follow. `--write-data` writes
 them to `data/`, to edit row by row.
+
+## Annotations
+
+`annotations/PurchaseOrderSrv_VAN.xml` stands for the service's VAN annotation file: the list
+report's columns and filters, the object page, and labels. The server serves it in `$metadata`,
+see [Annotation files](../../docs/odata-support.md#annotation-files).
