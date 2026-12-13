@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="utf-8"?>
+<edmx:Edmx Version="4.0" xmlns:edmx="http://docs.oasis-open.org/odata/ns/edmx">
+  <edmx:Reference Uri="https://sap.github.io/odata-vocabularies/vocabularies/UI.xml">
+    <edmx:Include Namespace="com.sap.vocabularies.UI.v1" Alias="UI"/>
+  </edmx:Reference>
+  <edmx:Reference Uri="https://sap.github.io/odata-vocabularies/vocabularies/Common.xml">
+    <edmx:Include Namespace="com.sap.vocabularies.Common.v1" Alias="Common"/>
+  </edmx:Reference>
+  <edmx:Reference Uri="/sap/opu/odata/sap/ZFLIGHT_SRV/$metadata">
+    <edmx:Include Namespace="ZFLIGHT_SRV" Alias="SAP"/>
+  </edmx:Reference>
+  <edmx:DataServices>
+    <Schema Namespace="zflight_anno_mdl.v1" xmlns="http://docs.oasis-open.org/odata/ns/edm">
+      <Annotations Target="SAP.Flight">
+        <Annotation Term="UI.LineItem">
+          <Collection>
+            <Record Type="UI.DataField">
+              <PropertyValue Property="Value" Path="CarrierID"/>
+            </Record>
+            <Record Type="UI.DataField">
+              <PropertyValue Property="Value" Path="ConnectionID"/>
+            </Record>
+            <Record Type="UI.DataField">
+              <PropertyValue Property="Value" Path="Price"/>
+            </Record>
+          </Collection>
+        </Annotation>
+        <Annotation Term="UI.SelectionFields">
+          <Collection>
+            <PropertyPath>CarrierID</PropertyPath>
+          </Collection>
+        </Annotation>
+      </Annotations>
+      <Annotations Target="ZFLIGHT_SRV.Flight/CarrierID">
+        <Annotation Term="Common.Label" String="Airline"/>
+        <Annotation Term="Common.Text" Path="CarrierName">
+          <Annotation Term="UI.TextArrangement" EnumMember="UI.TextArrangementType/TextFirst"/>
+        </Annotation>
+      </Annotations>
+      <Annotations Target="SAP.Flight/ConnectionID">
+        <Annotation Term="Common.Label" String="Flight number"/>
+      </Annotations>
+      <Annotations Target="SAP.Flight/Price">
+        <Annotation Term="Common.Label" String="Fare"/>
+      </Annotations>
+      <Annotations Target="SAP.OldFlight/Seats">
+        <Annotation Term="Common.Label" String="Seats"/>
+      </Annotations>
+    </Schema>
+  </edmx:DataServices>
+</edmx:Edmx>

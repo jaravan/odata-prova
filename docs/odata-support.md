@@ -83,6 +83,24 @@ Two `sap:` attributes are written as well, where UI5 reads an attribute and not 
 - `sap:searchable="true"` on every entity set, unless its annotations say `Capabilities.SearchRestrictions/Searchable` false. Without it, UI5 takes an entity set as not searchable, while V4 takes it as searchable.
 - `sap:applicable-path` on a function import whose action has `Core.OperationAvailable` with a path (`_it/CanApprove` becomes `CanApprove`), which enables the action's button in Fiori Elements V2.
 
+## Annotation files
+
+Every `*.xml` file in the model folder's `annotations/` folder is merged into the `$metadata` of both protocols, in name order. It's an edmx document of version 4.0 with `<Annotations>` blocks, as SAP Gateway serves a VAN annotation file (`/sap/opu/odata/IWFND/CATALOGSERVICE;v=2/Annotations(TechnicalName='<SRV>_VAN',Version='0001')/$value`). A Fiori Elements V2 app loads most of its UI annotations from that file (`UI.LineItem`, `UI.SelectionFields`, value helps): without it, its tables have no columns.
+
+- Its blocks go at the end of the `<Schema>` with the `<EntityContainer>`, where Gateway puts its own, in V4's namespace.
+- Its `<edmx:Reference>` elements go with `metadata.xml`'s, except those `metadata.xml` (or an earlier file) already has, and the one naming the service itself (`<edmx:Include Namespace="<SRV>" Alias="SAP"/>`). A target written with that alias, or with a `<Schema Alias>` of `metadata.xml`, is written with the schema's namespace: `SAP.Flight/Carrier` becomes `ZFLIGHT_SRV.Flight/Carrier`. A second alias for a namespace `metadata.xml` has is fine, as Gateway writes them; an alias `metadata.xml` has for another namespace stops the startup.
+- An annotation the file sets (the same target, term and qualifier) replaces `metadata.xml`'s, and a later file's an earlier one's: as on SAP, where the VAN wins over `$metadata`. Only those in `metadata.xml`'s `<Annotations>` blocks: one written inline on an element stays. In the generated V4 metadata, a `sap:` attribute isn't turned into a term the file sets either (see above).
+- A target `metadata.xml` doesn't have, from a VAN of another version of the service, is kept and named in a warning at startup.
+
+The startup log names each file:
+
+```
+Model ./ZFLIGHT_SRV (OData V2 document): 1 entity sets
+  annotations: ZFLIGHT_SRV_VAN.xml (92 targets, 3 overriding metadata.xml)
+```
+
+The server reads the merged document too: a `Core.Computed` in a file makes the property computed, as one in `metadata.xml` does. On SAP the VAN only describes the UI. Without an `annotations/` folder, `$metadata` is `metadata.xml` byte for byte.
+
 ## Query options
 
 Reads and writes, `$filter`, `$orderby`, `$top`, `$skip`, `$select`, `$expand`, `$count`/`$inlinecount`, `$search` (V2: `search=`, see below), and `$batch` with atomic changesets all work, on both protocols. `$expand` takes nested V4 options too: `$expand=Items($select=Material;$top=2)`. In V4, `$expand=*` expands every navigation of the type, at any level (`Items($expand=*)`). A navigation also named on its own keeps its options (`*,Items($top=2)`), and one the server can't serve is left out.

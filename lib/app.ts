@@ -3,7 +3,12 @@ import express from "express";
 import type { ErrorRequestHandler, Express, Request, Response } from "express";
 import fs from "node:fs";
 import path from "node:path";
-import { parseMetadata, readMetadata } from "./metadata.ts";
+import { parseMetadata } from "./metadata.ts";
+import {
+  checkTargets,
+  describeFiles,
+  readModelXml,
+} from "./annotation-files.ts";
 import { emitV2 } from "./emit-v2.ts";
 import { emitV4 } from "./emit-v4.ts";
 import { Store } from "./store.ts";
@@ -140,7 +145,7 @@ function escapeRegex(s: string): string {
 const TUNNELLED = new Set(["PUT", "PATCH", "MERGE", "DELETE"]);
 
 export interface AppOptions {
-  // The folder with metadata.xml, and data/ and config.json if any
+  // The folder with metadata.xml, and data/, annotations/ and config.json if any
   modelDir: string;
   // Where each protocol is served; a falsy path disables it
   v2Path?: string;
@@ -200,15 +205,17 @@ function createApp({
   // With watchRules: reads the mock rules again, as a change to config.json does
   reloadRules?: () => Promise<void>;
 } {
-  // Read input metadata file
-  const metadataXml = readMetadata(path.join(modelDir, "metadata.xml"));
+  // Read input metadata file, with the annotation files merged in (see annotation-files.ts)
+  const { xml: metadataXml, files: annotationFiles } = readModelXml(modelDir);
 
   // Parse metadata file info
   const model = parseMetadata(metadataXml, { joins });
+  model.warnings.push(...checkTargets(model, annotationFiles));
 
   log(
     `Model ${modelDir} (OData V${model.sourceVersion} document): ${Object.keys(model.entitySets).length} entity sets`,
   );
+  for (const line of describeFiles(annotationFiles)) log(`  ${line}`);
   for (const warning of model.warnings) log(`  ${warning}`);
   const drafts = Object.values(model.entitySets).filter((es) => es.draft);
   if (drafts.length)

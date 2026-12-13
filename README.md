@@ -66,6 +66,8 @@ MySrv/
   metadata.xml         # the service's $metadata, V2 or V4
   data/                # optional, one file per entity set (the others get mock data)
     MyEntitySet.csv    # header row, ; or , separated, quoted as spreadsheets write it (JSON also works)
+  annotations/         # optional, annotation files merged into $metadata, such as the service's VAN file
+    MySrv_VAN.xml
   config.json          # optional, mock data rules and what operations change (see docs/mock-data.md, docs/operations.md)
 ```
 
@@ -88,7 +90,7 @@ backend:
 
 Use `/odata/v4/MySrv` for a V4 app. The server also sends CORS headers, so apps can call it directly.
 
-The server serves only the service and its `$metadata`. Annotations your app loads from the system's catalog service (an `IWFND/CATALOGSERVICE` data source in `manifest.json`) aren't available; annotation files in the app work as usual.
+The server serves only the service and its `$metadata`. Annotations your app loads from the system's catalog service (an `IWFND/CATALOGSERVICE` data source in `manifest.json`, such as a Gateway service's VAN file) are served in `$metadata` instead: copy the file the Fiori generator downloaded (`webapp/localService/mainService/<SRV>_VAN.xml`) into the model's `annotations/` folder. The app's own request for it still fails, which doesn't stop it. See [Annotation files](docs/odata-support.md#annotation-files). Annotation files in the app work as usual.
 
 ## Configuration
 
