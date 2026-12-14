@@ -1,6 +1,6 @@
 # Mock data
 
-Each entity set without a data file gets 20 generated rows, the same ones on every start. A set of items, whose key holds its parent's (an order's items), gets 1 to 5 rows under each parent instead, as no SAP document is without items ([lib/generate.ts](../lib/generate.ts)). It's decided per entity set: write files for some sets, and let the rest be generated. A key the type can't hold more of ends the rows: an `Edm.Byte` key gets 255 at most, a `MaxLength="1"` one 9.
+Each entity set without a data file gets 20 generated rows, the same ones on every start within a year. A set of items, whose key holds its parent's (an order's items), gets 1 to 5 rows under each parent instead, as no SAP document is without items ([lib/generate.ts](../lib/generate.ts)). It's decided per entity set: write files for some sets, and let the rest be generated. A key the type can't hold more of ends the rows: an `Edm.Byte` key gets 255 at most, a `MaxLength="1"` one 9.
 
 The generated rows:
 
@@ -12,7 +12,7 @@ The generated rows:
   - Its first and last name, contact name and email addresses belong to one person: Hugo Silva, `hugo.silva@example.com`. A plain `Name` is what its type says: a `City`'s is the row's city, a `Product`'s its product.
   - Its material and unit come from one product, and a counted unit has a whole quantity: `5.000 PC`, but `41.650 L`. A price suits the product.
   - An amount has its currency's decimals, as SAP's table `TCURX` has them: `25487.00 JPY`, `25.487 KWD` (in a property whose `Scale` holds three), and two for the rest. Its currency is the property the metadata gives it, or the row's only currency when the amount is named like one (`NetPrice`, `TotalAmount`).
-  - Its dates are in order: created or ordered first, then changed, shipped or due. An open validity ends on `9999-12-31`. Later rows have later dates, as document numbers do.
+  - Its dates are in order: created or ordered first, then changed, shipped or due. An open validity ends on `9999-12-31`. Later rows have later dates, as document numbers do. Dates fall in last year, and a number named like a year (`FiscalYear`) is last year or one of the three before.
 - **Agree with their header:** an order's items have its currency, company code and plant, and its total is the sum of theirs, when it's clear which properties those are. Every order has 1 to 5 items, numbered as SAP numbers them: `00010`, `00020`.
 - **Link up:** foreign keys point at real rows, so navigation and `$expand` work.
 

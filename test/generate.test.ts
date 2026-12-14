@@ -126,7 +126,11 @@ describe("mock data", () => {
     const { store } = load(path.join(FIXTURES, "cap"), 5);
     for (const row of store.rows("PurchaseOrderSet")) {
       assert.match(row.Currency as string, /^[A-Z]{3}$/);
-      assert.match(row.OrderDate as string, /^2025-\d{2}-\d{2}$/);
+      // In last year (see DATE_YEAR in generate.ts)
+      assert.match(
+        row.OrderDate as string,
+        new RegExp(`^${new Date().getUTCFullYear() - 1}-\\d{2}-\\d{2}$`),
+      );
     }
   });
 
@@ -837,5 +841,18 @@ describe("mock data: SAP's texts, flags and criticalities", () => {
     assert.equal(how("IsDeleted"), "true on about 1 row in 10");
     assert.equal(how("IsApproved"), "true or false");
     assert.equal(how("Loekz"), "X on about 1 row in 10, else empty");
+  });
+
+  it("gives a year the dates' year or one of the three before", () => {
+    const { rows } = docs(`
+        <Property Name="FiscalYear" Type="Edm.Int16"/>
+        <Property Name="ModelYear" Type="Edm.Int32"/>`);
+    const last = new Date().getUTCFullYear() - 1;
+    for (const r of rows)
+      for (const p of ["FiscalYear", "ModelYear"])
+        assert.ok(
+          (r[p] as number) >= last - 3 && (r[p] as number) <= last,
+          `${p}: ${r[p]}`,
+        );
   });
 });

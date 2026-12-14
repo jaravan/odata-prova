@@ -113,8 +113,10 @@ interface ForeignKey {
 const ITEMS_PER_PARENT = 5;
 const DAY = 24 * 60 * 60 * 1000;
 const QUARTER_HOUR = 15 * 60 * 1000;
-// Dates fall in 2025, not "the last year", so the data does not change over time
-const DATE_FROM = Date.UTC(2025, 0, 1);
+// Dates fall in last year, a whole calendar year: the data looks recent, and only changes on
+// January 1st. A year (FiscalYear, ModelYear) is the dates' year or one of the three before.
+const DATE_YEAR = new Date().getUTCFullYear() - 1;
+const DATE_FROM = Date.UTC(DATE_YEAR, 0, 1);
 
 const COMPANIES = [
   "Acme Components",
@@ -806,7 +808,7 @@ function numberRange(name: string): [number, number] {
     return [10, 5000];
   if (/quantity|qty|count|stock|units|menge/.test(name)) return [1, 100];
   if (/percent|rate|discount|ratio/.test(name)) return [0, 100];
-  if (/year/.test(name)) return [2015, 2025];
+  if (/year/.test(name)) return [DATE_YEAR - 3, DATE_YEAR];
   return [1, 1000];
 }
 
@@ -1608,7 +1610,7 @@ function elementSource(
     case "Edm.DateTimeOffset":
       return (
         DATE_ROLES.find(([re]) => re.test(lower))?.[2] ?? {
-          how: "a date in 2025",
+          how: `a date in ${DATE_YEAR}`,
         }
       );
     case "Edm.Decimal":
