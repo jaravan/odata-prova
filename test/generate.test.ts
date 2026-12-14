@@ -774,4 +774,24 @@ describe("mock data: SAP's texts, flags and criticalities", () => {
     assert.equal(how("CurrencyName"), "its name and a number");
     assert.equal(how("BaseUnitText"), "a few words");
   });
+
+  it("gives a criticality 0 to 3, mostly 0 or 3", () => {
+    const { rows, how } = docs(`
+        <Property Name="StatusCriticality" Type="Edm.Byte"/>
+        <Property Name="Criticality" Type="Edm.Int32"/>
+        <Property Name="OverallCriticality" Type="Edm.String" MaxLength="1"/>`);
+    for (const p of [
+      "StatusCriticality",
+      "Criticality",
+      "OverallCriticality",
+    ]) {
+      const values = rows.map((r) => Number(r[p]));
+      for (const v of values) assert.ok([0, 1, 2, 3].includes(v), `${p}: ${v}`);
+      const ends = values.filter((v) => v === 0 || v === 3).length;
+      assert.ok(ends > values.length / 2, p);
+      assert.equal(how(p), "a criticality, 0 to 3");
+    }
+    assert.equal(typeof rows[0].Criticality, "number");
+    assert.equal(typeof rows[0].OverallCriticality, "string");
+  });
 });

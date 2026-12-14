@@ -5,7 +5,7 @@ Each entity set without a data file gets 20 generated rows, the same ones on eve
 The generated rows:
 
 - **Fit the metadata:** MaxLength, Precision and Scale, enums and complex types.
-- **Look plausible:** the property name picks the value, so a `Currency` holds EUR or USD, an `Email` an address, a `City` a city, a `CompanyCodeName` a company's name, not its code. Where the metadata says which property holds an amount's currency or a quantity's unit (`Measures.ISOCurrency`, `Measures.Unit`, `sap:unit`), that wins over the name.
+- **Look plausible:** the property name picks the value, so a `Currency` holds EUR or USD, an `Email` an address, a `City` a city, a `CompanyCodeName` a company's name, not its code, a `…Criticality` 0 to 3. Where the metadata says which property holds an amount's currency or a quantity's unit (`Measures.ISOCurrency`, `Measures.Unit`, `sap:unit`), that wins over the name.
 - **Number SAP's documents as SAP does:** a purchase order is `4500000001`, a supplier ID `17300001`, by SAP's field names (`PurchaseOrder`, `Ebeln`, `Lifnr`, ...), see [SAP's field names](#saps-field-names).
 - **Agree within a row:**
   - A row's city, postal code, region, country, currency, language and company code belong together: Walldorf, 69190, Germany, EUR, 1010.

@@ -563,6 +563,11 @@ interface How {
   filler?: boolean;
 }
 
+// A criticality (UI.Criticality): 0 neutral, 1 negative, 2 critical, 3 positive. Mostly
+// neutral or positive, as most documents are fine.
+const CRITICALITIES = [0, 0, 0, 1, 2, 3, 3, 3];
+const isCriticality = (name: string) => /criticality$/.test(name);
+
 // The name or text of something: CompanyCodeName, CurrencyText, UnitTxt
 const TEXT_SUFFIX = /(name|text|txt|desc|descr|description)$/;
 
@@ -571,6 +576,11 @@ const TEXT_SUFFIX = /(name|text|txt|desc|descr|description)$/;
 // code). One marked "code" gives a code, so a name or text of it skips it (see stringRule):
 // a CompanyCodeName is a company's name, not 1010.
 const STRING_RULES: [RegExp, (c: Ctx) => string, How, "code"?][] = [
+  [
+    /criticality$/,
+    (c) => String(pick(c.rng, CRITICALITIES)),
+    { how: "a criticality, 0 to 3" },
+  ],
   [/e-?mail/, (c) => c.anchors.email(), { how: "follows the row's person" }],
   [
     /phone|mobile|fax|telephone|^tel/,
@@ -797,6 +807,8 @@ const INT_LIMITS: Record<string, [number, number]> = {
 };
 
 function integerValue(c: Ctx, type: string): number {
+  if (isCriticality(c.prop.name.toLowerCase()))
+    return pick(c.rng, CRITICALITIES);
   let [min, max] = numberRange(c.prop.name.toLowerCase());
   const limits = INT_LIMITS[type];
   if (limits) [min, max] = [Math.max(min, limits[0]), Math.min(max, limits[1])];
@@ -1574,7 +1586,9 @@ function elementSource(
     case "Edm.Int16":
     case "Edm.Int32":
     case "Edm.Int64":
-      return { how: "a number" };
+      return isCriticality(lower)
+        ? { how: "a criticality, 0 to 3" }
+        : { how: "a number" };
     case "Edm.Boolean":
       return { how: "true or false" };
     case "Edm.Guid":
