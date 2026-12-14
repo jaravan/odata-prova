@@ -571,6 +571,15 @@ const isCriticality = (name: string) => /criticality$/.test(name);
 // The name or text of something: CompanyCodeName, CurrencyText, UnitTxt
 const TEXT_SUFFIX = /(name|text|txt|desc|descr|description)$/;
 
+// A deletion or blocked flag (lower case): IsDeleted, DeletionIndicator, IsBlocked, Loekz,
+// Sperr. Set on about 1 row in 10, as most documents are neither: true, or as a text of one
+// character, SAP's X (and empty for not set).
+const isRareFlag = (name: string) =>
+  /deleted|deletion|loekz|lvorm|blocked|sperr/.test(name) &&
+  !TEXT_SUFFIX.test(name);
+const isTextFlag = (prop: Property) =>
+  Number(prop.maxLength) === 1 && isRareFlag(prop.name.toLowerCase());
+
 // A string that suits the property's name, and how it's made. Checked in order: the specific
 // names come before the generic ones (CurrencyCode is a currency, not a code; CompanyCode is a
 // code). One marked "code" gives a code, so a name or text of it skips it (see stringRule):
@@ -779,6 +788,7 @@ function stringValue(c: Ctx): string {
     return fit(c.anchors.location().currency, c.prop.maxLength);
   if (c.measures.units.has(c.prop.name))
     return fit(c.anchors.product().unit, c.prop.maxLength);
+  if (isTextFlag(c.prop)) return c.rng() < 0.1 ? "X" : "";
   const name = c.prop.name.toLowerCase();
   const rule = stringRule(name);
   return fit(rule ? rule[1](c) : labelOr(c, c.prop.name), c.prop.maxLength);
@@ -953,7 +963,7 @@ function primitiveValue(c: Ctx, type: string): PrimitiveValue {
     case "Edm.String":
       return stringValue(c);
     case "Edm.Boolean":
-      return c.rng() < 0.5;
+      return c.rng() < (isRareFlag(c.prop.name.toLowerCase()) ? 0.1 : 0.5);
     case "Edm.Byte":
     case "Edm.SByte":
     case "Edm.Int16":
@@ -1575,6 +1585,8 @@ function elementSource(
   const lower = prop.name.toLowerCase();
   switch (prop.elementType || prop.type) {
     case "Edm.String": {
+      if (isTextFlag(prop))
+        return { how: "X on about 1 row in 10, else empty" };
       const match = stringRule(lower);
       if (match && match[1] !== nameRule) return match[2];
       const byType = match && namedByType(prop.name, typeName);
@@ -1618,7 +1630,9 @@ function elementSource(
         ? { how: "a criticality, 0 to 3" }
         : { how: "a number" };
     case "Edm.Boolean":
-      return { how: "true or false" };
+      return isRareFlag(lower)
+        ? { how: "true on about 1 row in 10" }
+        : { how: "true or false" };
     case "Edm.Guid":
       return { how: "a GUID" };
     case "Edm.TimeOfDay":

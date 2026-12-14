@@ -815,4 +815,27 @@ describe("mock data: SAP's texts, flags and criticalities", () => {
     assert.equal(how("DeletedTxt"), "Yes or No, as IsDeleted");
     assert.equal(how("HeaderText"), "a few words");
   });
+
+  it("sets deletion and blocked flags on about 1 row in 10", () => {
+    const { rows, how } = docs(
+      `
+        <Property Name="IsDeleted" Type="Edm.Boolean"/>
+        <Property Name="SupplierIsBlocked" Type="Edm.Boolean"/>
+        <Property Name="IsApproved" Type="Edm.Boolean"/>
+        <Property Name="DeletionIndicator" Type="Edm.String" MaxLength="1"/>
+        <Property Name="Loekz" Type="Edm.String" MaxLength="1"/>`,
+      200,
+    );
+    const set = (p: string) =>
+      rows.filter((r) => r[p] === true || r[p] === "X").length;
+    for (const p of ["IsDeleted", "SupplierIsBlocked", "DeletionIndicator"]) {
+      assert.ok(set(p) > 5 && set(p) < 40, `${p}: ${set(p)} of 200`);
+    }
+    // Any other flag is still half and half
+    assert.ok(set("IsApproved") > 60 && set("IsApproved") < 140);
+    for (const r of rows) assert.ok(["X", ""].includes(r.Loekz as string));
+    assert.equal(how("IsDeleted"), "true on about 1 row in 10");
+    assert.equal(how("IsApproved"), "true or false");
+    assert.equal(how("Loekz"), "X on about 1 row in 10, else empty");
+  });
 });
