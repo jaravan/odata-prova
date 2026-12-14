@@ -563,10 +563,14 @@ interface How {
   filler?: boolean;
 }
 
+// The name or text of something: CompanyCodeName, CurrencyText, UnitTxt
+const TEXT_SUFFIX = /(name|text|txt|desc|descr|description)$/;
+
 // A string that suits the property's name, and how it's made. Checked in order: the specific
 // names come before the generic ones (CurrencyCode is a currency, not a code; CompanyCode is a
-// code).
-const STRING_RULES: [RegExp, (c: Ctx) => string, How][] = [
+// code). One marked "code" gives a code, so a name or text of it skips it (see stringRule):
+// a CompanyCodeName is a company's name, not 1010.
+const STRING_RULES: [RegExp, (c: Ctx) => string, How, "code"?][] = [
   [/e-?mail/, (c) => c.anchors.email(), { how: "follows the row's person" }],
   [
     /phone|mobile|fax|telephone|^tel/,
@@ -592,6 +596,7 @@ const STRING_RULES: [RegExp, (c: Ctx) => string, How][] = [
     /currency|waers/,
     (c) => c.anchors.location().currency,
     { how: "follows the row's place" },
+    "code",
   ],
   [
     /country|land1/,
@@ -624,17 +629,20 @@ const STRING_RULES: [RegExp, (c: Ctx) => string, How][] = [
     /language|langu|spras/,
     (c) => c.anchors.location().language,
     { how: "follows the row's place" },
+    "code",
   ],
   [
     /companycode|bukrs/,
     (c) => c.anchors.location().companyCode,
     { how: "follows the row's place" },
+    "code",
   ],
   [/status/, (c) => pick(c.rng, STATUSES), { how: "a status" }],
   [
     /unit|uom|meins/,
     (c) => c.anchors.product().unit,
     { how: "follows the row's product" },
+    "code",
   ],
   [
     /first ?name|given ?name/,
@@ -690,6 +698,15 @@ const STRING_RULES: [RegExp, (c: Ctx) => string, How][] = [
   ],
   [/name$|title$/, nameRule, { how: "its name and a number", filler: true }],
 ];
+
+// The rule for a string named name (lower case): the first that matches, skipping the ones
+// that give a code when it's a name or text
+function stringRule(name: string) {
+  const text = TEXT_SUFFIX.test(name);
+  return STRING_RULES.find(
+    ([re, , , code]) => re.test(name) && !(text && code),
+  );
+}
 
 function fullName(c: Ctx): string {
   const { first, last } = c.anchors.person();
@@ -753,7 +770,7 @@ function stringValue(c: Ctx): string {
   if (c.measures.units.has(c.prop.name))
     return fit(c.anchors.product().unit, c.prop.maxLength);
   const name = c.prop.name.toLowerCase();
-  const rule = STRING_RULES.find(([re]) => re.test(name));
+  const rule = stringRule(name);
   return fit(rule ? rule[1](c) : labelOr(c, c.prop.name), c.prop.maxLength);
 }
 
@@ -1518,7 +1535,7 @@ function elementSource(
   const lower = prop.name.toLowerCase();
   switch (prop.elementType || prop.type) {
     case "Edm.String": {
-      const match = STRING_RULES.find(([re]) => re.test(lower));
+      const match = stringRule(lower);
       if (match && match[1] !== nameRule) return match[2];
       const byType = match && namedByType(prop.name, typeName);
       if (byType) return byType[2];

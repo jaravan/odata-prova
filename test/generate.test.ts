@@ -721,3 +721,57 @@ describe("mock data: where a value comes from", () => {
     });
   });
 });
+
+describe("mock data: SAP's texts, flags and criticalities", () => {
+  // The rows of a set Docs of the given properties, and where each one's value comes from
+  const docs = (props: string, rows = 40) => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "mock-"));
+    fs.writeFileSync(
+      path.join(dir, "metadata.xml"),
+      `<?xml version="1.0" encoding="utf-8"?>
+<edmx:Edmx Version="4.0" xmlns:edmx="http://docs.oasis-open.org/odata/ns/edmx">
+  <edmx:DataServices>
+    <Schema Namespace="Z" xmlns="http://docs.oasis-open.org/odata/ns/edm">
+      <EntityType Name="Doc">
+        <Key><PropertyRef Name="Id"/></Key>
+        <Property Name="Id" Type="Edm.Int32" Nullable="false"/>${props}
+      </EntityType>
+      <EntityContainer Name="C">
+        <EntitySet Name="Docs" EntityType="Z.Doc"/>
+      </EntityContainer>
+    </Schema>
+  </edmx:DataServices>
+</edmx:Edmx>`,
+    );
+    try {
+      const { model, store } = load(dir, rows);
+      const rules = resolveMockRules(model, []);
+      return {
+        rows: store.rows("Docs"),
+        how: (p: string) => sourceOf(model, rules, "Docs", p).how,
+      };
+    } finally {
+      fs.rmSync(dir, { recursive: true });
+    }
+  };
+
+  it("doesn't give the name or text of a code the code", () => {
+    const { rows, how } = docs(`
+        <Property Name="CompanyCode" Type="Edm.String" MaxLength="4"/>
+        <Property Name="CompanyCodeName" Type="Edm.String" MaxLength="25"/>
+        <Property Name="Currency" Type="Edm.String" MaxLength="5"/>
+        <Property Name="CurrencyName" Type="Edm.String" MaxLength="40"/>
+        <Property Name="BaseUnit" Type="Edm.String" MaxLength="3"/>
+        <Property Name="BaseUnitText" Type="Edm.String" MaxLength="40"/>`);
+    for (const r of rows) {
+      assert.notEqual(r.CompanyCodeName, r.CompanyCode);
+      assert.match(r.CompanyCodeName as string, /[a-z]/);
+      assert.match(r.CurrencyName as string, /^Currency \d+$/);
+      assert.match(r.BaseUnitText as string, /^[A-Z][a-z]+( [a-z]+)+$/);
+    }
+    assert.equal(how("CompanyCode"), "follows the row's place");
+    assert.equal(how("CompanyCodeName"), "a company's name");
+    assert.equal(how("CurrencyName"), "its name and a number");
+    assert.equal(how("BaseUnitText"), "a few words");
+  });
+});
