@@ -1,6 +1,6 @@
 import path from "node:path";
 import type { Server } from "node:http";
-import type { AddressInfo } from "node:net";
+import type { AddressInfo, Socket } from "node:net";
 import { createApp, type AppOptions } from "../lib/app.ts";
 
 // A response as the tests read it: the body is parsed JSON, or text
@@ -45,8 +45,19 @@ async function start(modelDir = PO_MODEL, options: Partial<AppOptions> = {}) {
   built.store.audit = true;
   // On the address the tests call, not every address: another program's listener on
   // 127.0.0.1 can share a port with one on every address, and would get the requests
-  const server = await new Promise<Server>((resolve) => {
-    const s = built.app.listen(0, "127.0.0.1", () => resolve(s));
+  // Express 5 hands a listen error to the callback rather than throwing it
+  const server = await new Promise<Server>((resolve, reject) => {
+    const s = built.app.listen(0, "127.0.0.1", (err) =>
+      err ? reject(err) : resolve(s),
+    );
+  });
+  // Closed with a reset, not the usual close: a closed connection's port waits about a
+  // minute (TIME_WAIT) before it's free again, and the suite closes hundreds. Where there are
+  // few ephemeral ports (WSL with mirrored networking: 301), new servers found none.
+  const sockets = new Set<Socket>();
+  server.on("connection", (socket: Socket) => {
+    sockets.add(socket);
+    socket.on("close", () => sockets.delete(socket));
   });
   const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
   return {
@@ -56,10 +67,13 @@ async function start(modelDir = PO_MODEL, options: Partial<AppOptions> = {}) {
     v4: `${base}/odata/v4/T`,
     // The server, then the app (its persistence, if any)
     close: async () => {
-      await new Promise<void>((resolve) => {
-        server.close(() => resolve());
-        server.closeAllConnections();
-      });
+      // Before close(), which would end the idle ones the usual way
+      for (const socket of sockets) socket.resetAndDestroy();
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+      // The port is free at once, and the next server may get it: the client's pooled
+      // connections to this one must see the reset first, or a request to the next server
+      // goes out on one of them and fails (ECONNRESET)
+      await new Promise((resolve) => setTimeout(resolve, 10));
       await built.close();
     },
   };
