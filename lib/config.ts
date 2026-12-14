@@ -64,6 +64,9 @@ export interface Config {
 
 type Json = string | number | boolean | null | Json[] | { [key: string]: Json };
 type Scalar = string | number | boolean | null;
+// A mock rule's value as written in config.json: a value, a running number or range in a
+// string, or a list (see parseMockValue)
+export type MockWritten = Scalar | Scalar[];
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 const NUMBER = /^-?\d+(\.\d+)?$/;

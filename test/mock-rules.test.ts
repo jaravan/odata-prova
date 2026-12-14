@@ -8,6 +8,7 @@ import { parseMockKey, parseMockValue, type MockRule } from "../lib/config.ts";
 import { resolveMockRules } from "../lib/mock-rules.ts";
 import { createApp } from "../lib/app.ts";
 import { PO_MODEL } from "./helpers.ts";
+import { SAP_FIELDS } from "../lib/sap-fields.ts";
 
 const FIXTURES = path.join(import.meta.dirname, "fixtures");
 const model = (dir: string) =>
@@ -458,5 +459,12 @@ describe("mock rules: the built-in SAP fields", () => {
   it("give way to config.json", () => {
     const store = generate({ mock: { Ebeln: "46########" } });
     assert.equal(store.rows("EkkoSet")[0].Ebeln, "4600000001");
+  });
+});
+
+describe("SAP's field names", () => {
+  it("are written as config.json's mock rules are", () => {
+    for (const [name, written] of Object.entries(SAP_FIELDS))
+      assert.doesNotThrow(() => parseMockValue(written, name), name);
   });
 });

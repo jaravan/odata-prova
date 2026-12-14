@@ -9,7 +9,10 @@
 // Key is matched by its entity type's name: PurchaseOrder.ID by "PurchaseOrder" (see
 // resolveMockRules in mock-rules.ts).
 
-const SAP_FIELDS: Record<string, string> = {
+import type { MockWritten } from "./config.ts";
+
+// Any value config.json takes: "45########", "100..500", "EUR", 5, true, ["SA", "KR"]
+const SAP_FIELDS: Record<string, MockWritten> = {
   // Purchase order and its items
   PurchaseOrder: "45########",
   PurchaseOrderId: "45########",
