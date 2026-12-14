@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<edmx:Edmx Version="1.0" xmlns:edmx="http://schemas.microsoft.com/ado/2007/06/edmx" xmlns:m="http://schemas.microsoft.com/ado/2007/08/dataservices/metadata" xmlns:sap="http://www.sap.com/Protocols/SAPData">
+  <edmx:Reference Uri="https://sap.github.io/odata-vocabularies/vocabularies/Common.xml" xmlns:edmx="http://docs.oasis-open.org/odata/ns/edmx">
+    <edmx:Include Namespace="com.sap.vocabularies.Common.v1" Alias="SAP__common"/>
+  </edmx:Reference>
+  <edmx:DataServices m:DataServiceVersion="2.0">
+    <Schema Namespace="ZFLIGHT_SRV" xml:lang="en" sap:schema-version="1" xmlns="http://schemas.microsoft.com/ado/2008/09/edm">
+      <EntityType Name="Flight" sap:label="Flight" sap:content-version="1">
+        <Key>
+          <PropertyRef Name="CarrierID"/>
+          <PropertyRef Name="ConnectionID"/>
+        </Key>
+        <Property Name="CarrierID" Type="Edm.String" Nullable="false" MaxLength="3" sap:label="Carrier" sap:text="CarrierName"/>
+        <Property Name="ConnectionID" Type="Edm.String" Nullable="false" MaxLength="4" sap:label="Connection"/>
+        <Property Name="CarrierName" Type="Edm.String" MaxLength="20" sap:label="Carrier name"/>
+        <Property Name="Price" Type="Edm.Decimal" Precision="15" Scale="2" sap:label="Price" sap:unit="Currency"/>
+        <Property Name="Currency" Type="Edm.String" MaxLength="5" sap:label="Currency" sap:semantics="currency-code"/>
+      </EntityType>
+      <EntityContainer Name="ZFLIGHT_SRV_Entities" m:IsDefaultEntityContainer="true">
+        <EntitySet Name="FlightSet" EntityType="ZFLIGHT_SRV.Flight" sap:content-version="1"/>
+      </EntityContainer>
+      <Annotations Target="ZFLIGHT_SRV.Flight/CarrierID" xmlns="http://docs.oasis-open.org/odata/ns/edm">
+        <Annotation Term="SAP__common.Label" String="Carrier (metadata)"/>
+      </Annotations>
+      <Annotations Target="ZFLIGHT_SRV.Flight/ConnectionID" xmlns="http://docs.oasis-open.org/odata/ns/edm">
+        <Annotation Term="SAP__common.Label" String="Connection (metadata)"/>
+        <Annotation Term="SAP__common.Heading" String="Conn."/>
+      </Annotations>
+    </Schema>
+  </edmx:DataServices>
+</edmx:Edmx>

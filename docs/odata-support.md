@@ -36,6 +36,8 @@ A property's `DefaultValue` is what a create or a `PUT` that leaves it out gets.
 
 Annotations (`@odata.etag`, `Nav@odata.bind`) and V2's `__metadata` are fine. Properties the client may not set (`Core.Computed`, or `sap:creatable` or `sap:updatable` `"false"`) aren't required. Neither is anything in a draft, which may be incomplete until it is activated.
 
+A create that leaves out a key, or sets it to null, gets one generated, as the SAP service would number the entity: Fiori Elements sends none when the create form doesn't show it. A `Guid` key, or a string key long enough for one, gets a GUID; an integer key or a shorter string key gets the number after the highest, as an SAP number range does (`4500000061` after `4500000060`). A key of another type, or a string too short for the next number, is still required, and an empty string isn't a key.
+
 The tests load Northwind (V2 and V4) and TripPin unmodified, with every navigation working, see [test/fixtures/real](../test/fixtures/real/).
 
 An empty string is a value of a string, as ABAP's blank is, and not null: it passes `Nullable="false"`, and `Text eq ''` doesn't match null. It isn't a key. A JSON data file keeps it too, but a CSV cell left empty is null, since a CSV can't tell them apart. An empty binary is a value too. For any other type `""` is null.
@@ -82,6 +84,26 @@ Two `sap:` attributes are written as well, where UI5 reads an attribute and not 
 
 - `sap:searchable="true"` on every entity set, unless its annotations say `Capabilities.SearchRestrictions/Searchable` false. Without it, UI5 takes an entity set as not searchable, while V4 takes it as searchable.
 - `sap:applicable-path` on a function import whose action has `Core.OperationAvailable` with a path (`_it/CanApprove` becomes `CanApprove`), which enables the action's button in Fiori Elements V2.
+
+## Annotation files
+
+Every `*.xml` file in the model folder's `annotations/` folder is merged into the `$metadata` of both protocols, whether `metadata.xml` is V2 or V4. Any file name will do: the files are merged in name order, which matters only when two set the same annotation. A file is an edmx document of version 4.0 with `<Annotations>` blocks, as SAP Gateway serves a VAN annotation file (`/sap/opu/odata/IWFND/CATALOGSERVICE;v=2/Annotations(TechnicalName='<SRV>_VAN',Version='0001')/$value`). A Fiori Elements V2 app loads most of its UI annotations from that file (`UI.LineItem`, `UI.SelectionFields`, value helps): without it, its tables have no columns. A V4 service (RAP, CAP) has its annotations in `$metadata` already, so it rarely needs a file.
+
+The server also answers the catalog service's URL for the file, which the app requests: `annotations/<TechnicalName>.xml` as written (the name's case aside), or without one, the annotations of the V2 `$metadata`. The startup log says which, once per file. The app reaches it through a second backend in `ui5.yaml`, for `/sap/opu/odata/IWFND/CATALOGSERVICE` (see [Your app](../README.md#your-app)). Without that, UI5 logs the request's failure, and the app still works on the annotations in `$metadata`.
+
+- Its blocks go at the end of the `<Schema>` with the `<EntityContainer>`, where Gateway puts its own, in V4's namespace.
+- Its `<edmx:Reference>` elements go with `metadata.xml`'s, except those `metadata.xml` (or an earlier file) already has, and the one naming the service itself (`<edmx:Include Namespace="<SRV>" Alias="SAP"/>`). A target written with that alias, or with a `<Schema Alias>` of `metadata.xml`, is written with the schema's namespace: `SAP.Flight/Carrier` becomes `ZFLIGHT_SRV.Flight/Carrier`. A second alias for a namespace `metadata.xml` has is fine, as Gateway writes them; an alias `metadata.xml` has for another namespace stops the startup.
+- An annotation the file sets (the same target, term and qualifier) replaces `metadata.xml`'s, and a later file's an earlier one's: as on SAP, where the VAN wins over `$metadata`. Only those in `metadata.xml`'s `<Annotations>` blocks: one written inline on an element stays. In the generated V4 metadata, a `sap:` attribute isn't turned into a term the file sets either (see above).
+- A target `metadata.xml` doesn't have, from a VAN of another version of the service, is kept and named in a warning at startup.
+
+The startup log names each file:
+
+```
+Model ./ZFLIGHT_SRV (OData V2 document): 1 entity sets
+  annotations: ZFLIGHT_SRV_VAN.xml (92 targets, 3 overriding metadata.xml)
+```
+
+The server reads the merged document too: a `Core.Computed` in a file makes the property computed, as one in `metadata.xml` does. On SAP the VAN only describes the UI. Without an `annotations/` folder, `$metadata` is `metadata.xml` byte for byte.
 
 ## Query options
 

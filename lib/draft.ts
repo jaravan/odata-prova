@@ -28,10 +28,10 @@ import type {
 } from "./model.ts";
 import type { Qualify, Xml } from "./metadata.ts";
 import type { Store } from "./store.ts";
-import { HttpError, own } from "./query.ts";
+import { HttpError } from "./query.ts";
 import { renewETag } from "./etag.ts";
 import { compositionColumns } from "./references.ts";
-import { checkRequired, create } from "./writes.ts";
+import { checkRequired, create, newKey } from "./writes.ts";
 import { isObject } from "./types.ts";
 import type { WriteHost } from "./writes.ts";
 
@@ -306,29 +306,7 @@ const NEW_DRAFT = {
   HasActiveEntity: false,
   HasDraftEntity: false,
 };
-const INTEGER_TYPES = [
-  "Edm.Byte",
-  "Edm.SByte",
-  "Edm.Int16",
-  "Edm.Int32",
-  "Edm.Int64",
-];
-
 const now = () => new Date().toISOString();
-
-// The number after the highest of these values that are all digits, as wide as the widest
-// of them: after 4500000060 comes 4500000061, after 0042 comes 0043, and with none, 1
-function nextNumber(values: unknown[]): string {
-  const numbers = values.filter(
-    (v): v is string => typeof v === "string" && /^\d+$/.test(v),
-  );
-  const next =
-    numbers.reduce((max, v) => (BigInt(v) > max ? BigInt(v) : max), 0n) + 1n;
-  return String(next).padStart(
-    Math.max(0, ...numbers.map((v) => v.length)),
-    "0",
-  );
-}
 
 class Drafts {
   svc: DraftHost;
@@ -668,7 +646,7 @@ class Drafts {
         this.svc,
         setName,
         type,
-        { ...input, ...this.newKey(setName, type, input), ...NEW_DRAFT },
+        { ...input, ...newKey(this.store, setName, type, input), ...NEW_DRAFT },
         preset,
         true,
       );
@@ -689,38 +667,6 @@ class Drafts {
       if (composed) this.touch(composed.row);
       return row;
     });
-  }
-
-  // Fiori Elements sends no key for a new entity: a missing Guid, integer or string key is
-  // generated (IsActiveEntity is set by the caller). A string too short for a GUID counts
-  // up, as an SAP number range does.
-  newKey(
-    setName: string,
-    type: EntityType,
-    input: Record<string, unknown>,
-  ): Row {
-    const key: Row = {};
-    for (const k of type.keys) {
-      const given = own(input, k);
-      if (given !== undefined && given !== null) continue;
-      const prop = type.properties[k];
-      if (
-        prop.type === "Edm.Guid" ||
-        (prop.type === "Edm.String" && !(Number(prop.maxLength) < 36))
-      )
-        key[k] = randomUUID();
-      else if (INTEGER_TYPES.includes(prop.type))
-        key[k] =
-          Math.max(
-            0,
-            ...this.store.rows(setName).map((r) => Number(r[k]) || 0),
-          ) + 1;
-      else if (prop.type === "Edm.String") {
-        const next = nextNumber(this.store.rows(setName).map((r) => r[k]));
-        if (next.length <= Number(prop.maxLength)) key[k] = next;
-      }
-    }
-    return key;
   }
 
   activeNodeError(type: EntityType): HttpError {
