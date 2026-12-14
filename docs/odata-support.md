@@ -93,7 +93,7 @@ The server also answers the catalog service's URL for the file, which the app re
 
 - Its blocks go at the end of the `<Schema>` with the `<EntityContainer>`, where Gateway puts its own, in V4's namespace.
 - Its `<edmx:Reference>` elements go with `metadata.xml`'s, except those `metadata.xml` (or an earlier file) already has, and the one naming the service itself (`<edmx:Include Namespace="<SRV>" Alias="SAP"/>`). A target written with that alias, or with a `<Schema Alias>` of `metadata.xml`, is written with the schema's namespace: `SAP.Flight/Carrier` becomes `ZFLIGHT_SRV.Flight/Carrier`. A second alias for a namespace `metadata.xml` has is fine, as Gateway writes them; an alias `metadata.xml` has for another namespace stops the startup.
-- An annotation the file sets (the same target, term and qualifier) replaces `metadata.xml`'s, and a later file's an earlier one's: as on SAP, where the VAN wins over `$metadata`. Only those in `metadata.xml`'s `<Annotations>` blocks: one written inline on an element stays. In the generated V4 metadata, a `sap:` attribute isn't turned into a term the file sets either (see above).
+- An annotation the file sets (the same target, term and qualifier) replaces `metadata.xml`'s, and a later file's an earlier one's: as on SAP, where the VAN wins over `$metadata`. That holds for one in a block and for one written inline on the element. In the generated V4 metadata, a `sap:` attribute isn't turned into a term the file sets either (see above).
 - A target `metadata.xml` doesn't have, from a VAN of another version of the service, is kept and named in a warning at startup.
 
 The startup log names each file:

@@ -11,13 +11,14 @@
 //   to the schema's namespace (UI5's V2 model resolves only the aliases of references)
 // - its blocks go at the end of the <Schema> holding the <EntityContainer>, in V4's edm
 //   namespace (UI5's V2 model reads blocks in that namespace only)
-// - an <Annotation> it sets (same target, term and qualifier) replaces metadata.xml's, and a
-//   later file's an earlier file's, as on SAP the VAN wins over $metadata. Only those in
-//   <Annotations> blocks: an annotation written inline on an element stays.
+// - an <Annotation> it sets (same target, term and qualifier) replaces metadata.xml's, in a
+//   block or written inline on the element, and a later file's an earlier file's, as on SAP
+//   the VAN wins over $metadata
 
 import fs from "node:fs";
 import path from "node:path";
 import { XMLParser, XMLValidator } from "fast-xml-parser";
+import { inlineAnnotationsIn } from "./annotations-v2.ts";
 import { configError } from "./config.ts";
 import { readMetadata } from "./metadata.ts";
 import type { Model } from "./model.ts";
@@ -338,29 +339,45 @@ function mergeAnnotations(
     merged.push({ file, blocks, own: self });
   });
 
-  // metadata.xml's annotations a file sets are dropped, and a block left with none
-  let xml = metadataXml;
-  for (const m of [...metadataXml.matchAll(element("Annotations"))].reverse()) {
+  // metadata.xml's annotations a file sets are dropped: from its blocks (a block left with
+  // none goes too), and those written inline on an element. Each edit is where it is in the
+  // text, applied from the end, so the positions before it hold.
+  const edits: { start: number; end: number; text?: string }[] = [];
+  const overriddenBy = (target: string, tag: string) => {
+    const by = setBy.get(keyOf(resolve(target, {}), tag, {}) ?? "");
+    if (by !== undefined) merged[by].file.overriding++;
+    return by !== undefined;
+  };
+  for (const m of metadataXml.matchAll(element("Annotations"))) {
     const [block] = m;
     const open = block.match(/^<(?:\w+:)?Annotations\b[^>]*>/)?.[0];
-    const written = open && attr(open, "Target");
-    if (!written) continue;
-    const target = resolve(written, {});
+    const target = open && attr(open, "Target");
+    if (!target) continue;
     const children = annotationsIn(block);
     let kept = block;
     let left = children.length;
     for (const a of [...children].reverse()) {
-      const by = setBy.get(keyOf(target, a.tag, {}) ?? "");
-      if (by === undefined) continue;
-      merged[by].file.overriding++;
+      if (!overriddenBy(target, a.tag)) continue;
       kept = cut(kept, a.start, a.end);
       left--;
     }
-    if (kept === block) continue;
-    xml = left
-      ? xml.slice(0, m.index) + kept + xml.slice(m.index + block.length)
-      : cut(xml, m.index, m.index + block.length);
+    if (kept !== block)
+      edits.push({
+        start: m.index,
+        end: m.index + block.length,
+        text: left ? kept : undefined,
+      });
   }
+  for (const { target, start, end } of inlineAnnotationsIn(metadataXml)) {
+    const tag = metadataXml.slice(start).match(/^<[^>]*>/)![0];
+    if (overriddenBy(target, tag)) edits.push({ start, end });
+  }
+  let xml = metadataXml;
+  for (const { start, end, text } of edits.sort((a, b) => b.start - a.start))
+    xml =
+      text === undefined
+        ? cut(xml, start, end)
+        : xml.slice(0, start) + text + xml.slice(end);
 
   // A file's annotations a later file sets are dropped likewise
   const blocks = merged.flatMap(({ blocks, own }, i) =>

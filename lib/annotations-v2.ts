@@ -60,17 +60,23 @@ function block(target: string, annotations: string[]): string {
   ].join("\n");
 }
 
-// The annotations written inline on the document's elements, as <Annotations> blocks
-// targeting each element the way a block would ("Ns.Type/Property", "Ns.Container/Set",
-// "Ns.Approve(Ns.Order)" for a bound action, "Ns.Approve" for an unbound one). Elements V2
-// has no place for, such as enum types and terms, are left out; so are blocks, which the
-// document has already.
-function inlineAnnotations(xml: string): string[] {
-  const byTarget = new Map<string, string[]>();
-  const add = (target: string, annotation: string) => {
-    if (!byTarget.has(target)) byTarget.set(target, []);
-    byTarget.get(target)!.push(annotation);
-  };
+// An annotation written inline on an element: what a block would target to set it, and
+// where it is in the document's text
+export interface InlineAnnotation {
+  target: string;
+  start: number;
+  end: number;
+}
+
+// The annotations written inline on the document's elements, each with the target a block
+// would have ("Ns.Type/Property", "Ns.Container/Set", "Ns.Approve(Ns.Order)" for a bound
+// action, "Ns.Approve" for an unbound one), in the document's order but an operation's after
+// its end tag. Elements V2 has no place for, such as enum types and terms, are left out; so
+// are blocks, which the document has already.
+function inlineAnnotationsIn(xml: string): InlineAnnotation[] {
+  const found: InlineAnnotation[] = [];
+  const add = (target: string, start: number, end: number) =>
+    found.push({ target, start, end });
   // Open elements; target: what an annotation inside it targets (relative to the action or
   // function for its parameters, whose target is known only at its end tag)
   const stack: { name: string; target?: string }[] = [];
@@ -82,7 +88,7 @@ function inlineAnnotations(xml: string): string[] {
         name: string;
         isBound: boolean;
         binding?: string;
-        annotations: [string, string][];
+        annotations: [string, number, number][];
       }
     | undefined;
   // An annotation being read: from start, until the stack is back to depth
@@ -96,17 +102,17 @@ function inlineAnnotations(xml: string): string[] {
     if (isEnd) {
       const closed = stack.pop();
       if (reading && stack.length === reading.depth) {
-        const annotation = slice(xml, reading.start, end);
-        if (operation) operation.annotations.push([reading.target, annotation]);
-        else add(reading.target, annotation);
+        if (operation)
+          operation.annotations.push([reading.target, reading.start, end]);
+        else add(reading.target, reading.start, end);
         reading = undefined;
       } else if (operation && closed?.target === "") {
         // The action or function's end: its target needs the binding parameter's type
         const target = operation.isBound
           ? `${operation.name}(${operation.binding})`
           : operation.name;
-        for (const [rel, annotation] of operation.annotations)
-          add(`${target}${rel}`, annotation);
+        for (const [rel, start, annotationEnd] of operation.annotations)
+          add(`${target}${rel}`, start, annotationEnd);
         operation = undefined;
       }
       continue;
@@ -118,8 +124,9 @@ function inlineAnnotations(xml: string): string[] {
     const parent = stack[stack.length - 1];
     if (name === "Annotation" && parent?.target !== undefined) {
       if (selfClosing) {
-        if (operation) operation.annotations.push([parent.target, tag]);
-        else add(parent.target, tag);
+        if (operation)
+          operation.annotations.push([parent.target, m.index, end]);
+        else add(parent.target, m.index, end);
       } else {
         reading = {
           start: m.index,
@@ -173,6 +180,17 @@ function inlineAnnotations(xml: string): string[] {
       target = `${parent.target}/${elName}`;
     }
     if (!selfClosing) stack.push({ name, target });
+  }
+  return found;
+}
+
+// The inline annotations as <Annotations> blocks, one for each element (see
+// inlineAnnotationsIn), for V2, whose elements can't carry one
+function inlineAnnotations(xml: string): string[] {
+  const byTarget = new Map<string, string[]>();
+  for (const { target, start, end } of inlineAnnotationsIn(xml)) {
+    if (!byTarget.has(target)) byTarget.set(target, []);
+    byTarget.get(target)!.push(slice(xml, start, end));
   }
   return [...byTarget].map(([target, annotations]) =>
     block(target, annotations),
@@ -320,4 +338,4 @@ function annotationsV2(model: Model): AnnotationsV2 {
   return { references, blocks, notSearchable, applicablePaths };
 }
 
-export { inlineAnnotations, annotationsV2 };
+export { inlineAnnotations, inlineAnnotationsIn, annotationsV2 };

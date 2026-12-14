@@ -13,6 +13,7 @@ import {
   type AnnotationFile,
 } from "../lib/annotation-files.ts";
 import { parseMetadata } from "../lib/metadata.ts";
+import { emitV2 } from "../lib/emit-v2.ts";
 import { shapeOf } from "../lib/persistence.ts";
 
 const fixture = (name: string) =>
@@ -361,6 +362,108 @@ describe("annotation files", () => {
         warning,
         /^annotations\/f\.xml: 7 targets .*N\.Color\/Blue, N\.Address\/Street, N\.Order\/Child, N\.Missing, N\.C\/Customers and 2 more$/,
       );
+    });
+  });
+
+  describe("inline annotations in a V4 metadata.xml", () => {
+    // An annotation written inside each kind of element that carries one, some a file sets
+    const metadata = `<?xml version="1.0" encoding="utf-8"?>
+<edmx:Edmx Version="4.0" xmlns:edmx="${EDMX_V4}">
+  <edmx:Reference Uri="Common.xml">
+    <edmx:Include Namespace="${COMMON}" Alias="Common"/>
+  </edmx:Reference>
+  <edmx:DataServices>
+    <Schema Namespace="N" Alias="S" xmlns="${EDM_V4}">
+      <EntityType Name="Order">
+        <Key>
+          <PropertyRef Name="ID"/>
+        </Key>
+        <Property Name="ID" Type="Edm.Int32" Nullable="false"/>
+        <Property Name="Name" Type="Edm.String">
+          <Annotation Term="Common.Label" String="Name (metadata)">
+            <Annotation Term="Common.Heading" String="on the label"/>
+          </Annotation>
+          <Annotation Term="Common.Label" Qualifier="Short" String="Nm"/>
+          <Annotation Term="Common.Heading" String="Name heading"/>
+        </Property>
+        <NavigationProperty Name="Parent" Type="N.Order">
+          <Annotation Term="Common.Label" String="Parent (metadata)"/>
+        </NavigationProperty>
+        <Annotation Term="Common.Label" String="Order (metadata)"/>
+      </EntityType>
+      <Action Name="Approve" IsBound="true">
+        <Parameter Name="it" Type="S.Order"/>
+        <Parameter Name="Comment" Type="Edm.String">
+          <Annotation Term="Common.Label" String="Comment (metadata)"/>
+        </Parameter>
+      </Action>
+      <EntityContainer Name="C">
+        <EntitySet Name="Orders" EntityType="N.Order">
+          <Annotation Term="Common.Label" String="Orders (metadata)"/>
+        </EntitySet>
+      </EntityContainer>
+    </Schema>
+  </edmx:DataServices>
+</edmx:Edmx>
+`;
+    const file = annotationFile(
+      [
+        label("N.Order", "Order"),
+        label("N.Order/Name", "Name"),
+        label("N.Order/Parent", "Parent"),
+        label("N.Approve(N.Order)/Comment", "Comment"),
+        label("N.C/Orders", "Orders"),
+      ].join("\n"),
+    );
+    const { xml, files } = mergeAnnotations(metadata, [
+      { name: "f.xml", xml: file },
+    ]);
+    const doc = parse(xml);
+    const schema = containerSchema(doc);
+    const order = children(schema, "EntityType")[0];
+    const named = (els: El[], name: string) =>
+      els.find((e) => e.Name === name)!;
+    const inline = (el: El) =>
+      children(el, "Annotation").map((a) =>
+        [a.Term, a.Qualifier, a.String].filter(Boolean).join(" "),
+      );
+
+    it("drops those a file sets, on every kind of element", () => {
+      assert.deepEqual(inline(order), []);
+      assert.deepEqual(
+        inline(named(children(order, "NavigationProperty"), "Parent")),
+        [],
+      );
+      const action = children(schema, "Action")[0];
+      assert.deepEqual(
+        inline(named(children(action, "Parameter"), "Comment")),
+        [],
+      );
+      const set = children(children(schema, "EntityContainer")[0], "EntitySet");
+      assert.deepEqual(inline(named(set, "Orders")), []);
+      assert.equal(files[0].overriding, 5);
+    });
+
+    it("keeps the others: another term, another qualifier", () => {
+      assert.deepEqual(inline(named(children(order, "Property"), "Name")), [
+        "Common.Label Short Nm",
+        "Common.Heading Name heading",
+      ]);
+    });
+
+    it("drops an annotation's own annotations with it", () => {
+      assert.doesNotMatch(xml, /on the label/);
+    });
+
+    it("leaves one value for each, in V4 and in the generated V2", () => {
+      const labels = (text: string) =>
+        [...text.matchAll(/Term="Common\.Label" String="([^"]*)"/g)].map(
+          ([, v]) => v,
+        );
+      const expected = ["Name", "Order", "Parent", "Comment", "Orders"];
+      assert.deepEqual(labels(xml).sort(), [...expected].sort());
+      const v2 = emitV2(parseMetadata(xml));
+      assert.deepEqual(labels(v2).sort(), [...expected].sort());
     });
   });
 
