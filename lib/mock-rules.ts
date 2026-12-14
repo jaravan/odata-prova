@@ -270,8 +270,16 @@ function resolveMockRules(
     model.entityTypes[model.entitySets[set].entityType];
   // The foreign keys of each set: their values come from the row they point at
   const fkProps = Object.create(null) as Record<string, Set<string>>;
+  const parentProps = Object.create(null) as Record<string, Set<string>>;
   for (const fk of foreignKeys(model))
-    for (const p of fk.props) (fkProps[fk.set] ??= new Set()).add(p);
+    for (const p of fk.props) {
+      (fkProps[fk.set] ??= new Set()).add(p);
+      if (fk.principal !== fk.set) (parentProps[fk.set] ??= new Set()).add(p);
+    }
+  // The key parts a set's rows make, not their parent's: one of them counts up (see
+  // countedPart in generate.ts), so it alone needs a running number
+  const ownKeys = (set: string) =>
+    typeOf(set).keys.filter((k) => !parentProps[set]?.has(k));
 
   const resolved = Object.create(null) as MockRules;
   const specific = new Set<string>(); // "set path" set by a Set.Property rule
@@ -361,7 +369,10 @@ function resolveMockRules(
           );
         continue;
       }
-      const isKey = memberName === undefined && type.keys.includes(prop.name);
+      const isKey =
+        memberName === undefined &&
+        type.keys.includes(prop.name) &&
+        ownKeys(set).length === 1;
       if (rule.builtin && !idSized(rule, target)) continue;
       const wrong = misfit(rule, target, isKey, rows);
       if (wrong) {
@@ -397,6 +408,21 @@ function resolveMockRules(
       )
         (resolved[es.name] ??= Object.create(null))[k] = rule;
     }
+  }
+  // A key of several parts needs one that counts up: with a value for each, every row's key
+  // would be the same
+  for (const es of sets) {
+    const parts = ownKeys(es.name);
+    const ruled = parts.map((k) => resolved[es.name]?.[k]);
+    const last = ruled.findLast((r) => r && !r.shared);
+    if (
+      parts.length > 1 &&
+      last &&
+      ruled.every((r) => r && r.value.kind !== "count")
+    )
+      errors.push(
+        `mock "${last.key}": ${es.name}'s key (${parts.join(", ")}) needs a running number in one of its parts, so every row's is different: e.g. "${parts.at(-1)}": "${"#".repeat(Math.min(Number(typeOf(es.name).properties[parts.at(-1)!].maxLength) || 10, 10))}"`,
+      );
   }
   // A rule on every set that fits none of them is a mistake: say why, for each
   for (const [rule, why] of unfit)

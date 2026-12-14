@@ -873,3 +873,117 @@ describe("mock data: SAP's texts, flags and criticalities", () => {
         );
   });
 });
+
+describe("mock data: a key of several parts", () => {
+  // The rows of a set Docs keyed by keys, of the given properties (the keys' among them), with
+  // config.json's mock rules, and where each one's value comes from
+  const keyed = (keys: string[], props: string, mock?: object) => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "mock-"));
+    fs.writeFileSync(
+      path.join(dir, "metadata.xml"),
+      `<?xml version="1.0" encoding="utf-8"?>
+<edmx:Edmx Version="4.0" xmlns:edmx="http://docs.oasis-open.org/odata/ns/edmx">
+  <edmx:DataServices>
+    <Schema Namespace="Z" xmlns="http://docs.oasis-open.org/odata/ns/edm">
+      <EntityType Name="Doc">
+        <Key>${keys.map((k) => `<PropertyRef Name="${k}"/>`).join("")}</Key>${props}
+      </EntityType>
+      <EntityContainer Name="C">
+        <EntitySet Name="Docs" EntityType="Z.Doc"/>
+      </EntityContainer>
+    </Schema>
+  </edmx:DataServices>
+</edmx:Edmx>`,
+    );
+    if (mock)
+      fs.writeFileSync(path.join(dir, "config.json"), JSON.stringify({ mock }));
+    try {
+      const { model, store } = load(dir, 30);
+      const rules = resolveMockRules(model, loadConfig(dir).mock);
+      return {
+        rows: store.rows("Docs"),
+        how: (p: string) => sourceOf(model, rules, "Docs", p).how,
+      };
+    } finally {
+      fs.rmSync(dir, { recursive: true });
+    }
+  };
+  const last = String(new Date().getUTCFullYear() - 1);
+  const JOURNAL_ENTRY = `
+        <Property Name="CompanyCode" Type="Edm.String" MaxLength="4" Nullable="false"/>
+        <Property Name="FiscalYear" Type="Edm.String" MaxLength="4" Nullable="false"/>
+        <Property Name="AccountingDocument" Type="Edm.String" MaxLength="10" Nullable="false"/>
+        <Property Name="Currency" Type="Edm.String" MaxLength="5"/>`;
+
+  it("counts up one part, and gives the others values of the row", () => {
+    const { rows, how } = keyed(
+      ["CompanyCode", "FiscalYear", "AccountingDocument"],
+      JOURNAL_ENTRY,
+    );
+    assert.equal(rows.length, 30);
+    assert.deepEqual(
+      rows.map((r) => r.AccountingDocument),
+      rows.map((_, i) => String(i + 1).padStart(10, "0")),
+    );
+    for (const r of rows) {
+      assert.match(r.CompanyCode as string, /^\d{4}$/);
+      assert.equal(r.FiscalYear, last);
+    }
+    // Several company codes, each with its currency, as a row's place has them
+    assert.ok(new Set(rows.map((r) => r.CompanyCode)).size > 1);
+    assert.ok(together(rows, "CompanyCode", "Currency") > 0.99);
+    assert.equal(how("AccountingDocument"), "a running number");
+    assert.equal(how("CompanyCode"), "follows the row's place");
+    assert.equal(how("FiscalYear"), "the year of the row's date");
+  });
+
+  it("doesn't count up a company code or year, wherever it is", () => {
+    // BKPF's order: the document number in the middle
+    const { rows, how } = keyed(
+      ["Bukrs", "Belnr", "Gjahr"],
+      `
+        <Property Name="Bukrs" Type="Edm.String" MaxLength="4" Nullable="false"/>
+        <Property Name="Belnr" Type="Edm.String" MaxLength="10" Nullable="false"/>
+        <Property Name="Gjahr" Type="Edm.String" MaxLength="4" Nullable="false"/>`,
+    );
+    assert.equal(rows[2].Belnr, "0000000003");
+    assert.equal(rows[2].Gjahr, last);
+    assert.equal(how("Belnr"), "a running number");
+  });
+
+  it("counts up the last part when it knows none of them", () => {
+    const { rows, how } = keyed(
+      ["Warehouse", "StorageBin"],
+      `
+        <Property Name="Warehouse" Type="Edm.String" MaxLength="20" Nullable="false"/>
+        <Property Name="StorageBin" Type="Edm.String" MaxLength="10" Nullable="false"/>`,
+    );
+    assert.equal(rows[0].StorageBin, "0000000001");
+    assert.equal(how("StorageBin"), "a running number");
+    assert.equal(how("Warehouse"), "its name and a number");
+  });
+
+  it("takes a rule's values for a part that doesn't count up", () => {
+    const { rows, how } = keyed(
+      ["CompanyCode", "FiscalYear", "AccountingDocument"],
+      JOURNAL_ENTRY,
+      { CompanyCode: ["1010", "1710"], AccountingDocument: "01########" },
+    );
+    assert.equal(rows[0].AccountingDocument, "0100000001");
+    assert.ok(
+      rows.every((r) => ["1010", "1710"].includes(String(r.CompanyCode))),
+    );
+    assert.equal(how("CompanyCode"), "one of 2 values");
+  });
+
+  it("needs a running number in one part", () => {
+    assert.throws(
+      () =>
+        keyed(["CompanyCode", "FiscalYear"], JOURNAL_ENTRY, {
+          CompanyCode: "1010",
+          FiscalYear: "2025",
+        }),
+      /mock "FiscalYear": Docs's key \(CompanyCode, FiscalYear\) needs a running number in one of its parts/,
+    );
+  });
+});

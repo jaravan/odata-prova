@@ -31,7 +31,7 @@ describe("--explain", () => {
     const srv = model(NORTHWIND);
     try {
       const text = explain(srv, 20, false);
-      assert.match(text, /^4 properties use filler values:/);
+      assert.match(text, /^8 properties use filler values:/);
       assert.match(text, /Employees\.Extension +"Extension" +\d{4}\n/);
       assert.match(text, /"Employees\.Extension": "####"/);
       assert.match(text, /"Categories\.CategoryName": \["\.\.\.", "\.\.\."\]/);
@@ -126,7 +126,7 @@ describe("--explain", () => {
     assert.equal(all.status, 0, all.stderr);
     assert.match(all.stdout, /^Categories\n/);
     const short = run(NORTHWIND, "--explain");
-    assert.match(short.stdout, /^4 properties use filler values:/);
+    assert.match(short.stdout, /^8 properties use filler values:/);
     const bad = run(NORTHWIND, "--explain", "everything");
     assert.equal(bad.status, 1);
     assert.match(
@@ -161,7 +161,7 @@ describe("the startup's hint", () => {
   it("is one line when properties are on filler values, and none when not", async () => {
     assert.match(
       await startupLog(NORTHWIND),
-      /\n {2}4 properties use filler values: add --explain to see them, and what to put in config\.json\n/,
+      /\n {2}8 properties use filler values: add --explain to see them, and what to put in config\.json\n/,
     );
     const srv = model(PO_MODEL);
     try {

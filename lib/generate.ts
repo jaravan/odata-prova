@@ -658,6 +658,11 @@ const STRING_RULES: [RegExp, (c: Ctx) => string, How, "code"?][] = [
     { how: "follows the row's place" },
     "code",
   ],
+  [
+    /(fiscal|^)year$|gjahr/,
+    (c) => String(new Date(c.anchors.date()).getUTCFullYear()),
+    { how: "the year of the row's date" },
+  ],
   [/status/, (c) => pick(c.rng, STATUSES), { how: "a status" }],
   [
     /unit|uom|meins/,
@@ -1113,6 +1118,31 @@ const isItemNumber = (prop: Property) =>
   [5, 6].includes(Number(prop.maxLength)) &&
   /item|position|posnr|ebelp/i.test(prop.name);
 
+// A key part a row has a value of its own for, which a document's key holds next to its
+// number: BKPF's Bukrs and Gjahr around Belnr, a text's language
+const OWN_VALUE_KEY =
+  /companycode|bukrs|year|gjahr|language|langu|spras|currency|waers|country|land1/;
+
+// Of a key's parts that aren't its parent's (free), the one that counts up, so every row's key
+// is different: the one a rule numbers, else the last one that has no rule nor a value of its
+// own (CompanyCode, FiscalYear), else the last. The others take values as any property does:
+// a journal entry is 1010, 2025, 0100000001, not 0001, 0001, 0000000001.
+function countedPart(
+  rules: MockRules,
+  set: string,
+  free: string[],
+): string | undefined {
+  const rule = (k: string) => ruleFor(rules, set, k);
+  return (
+    free.find((k) => rule(k)?.value.kind === "count") ??
+    free
+      .filter((k) => !rule(k) && !OWN_VALUE_KEY.test(k.toLowerCase()))
+      .at(-1) ??
+    free.filter((k) => !rule(k)).at(-1) ??
+    free.at(-1)
+  );
+}
+
 // A key value that is unique by construction: seq counts up per set (or per parent, when
 // the key also holds a foreign key).
 function keyValue(prop: Property, seq: number, rng: Rng): PrimitiveValue {
@@ -1173,6 +1203,9 @@ function generateData(
   const typeOf = (set: string) =>
     model.entityTypes[model.entitySets[set].entityType];
   const keyFksDone = new Set<ForeignKey>();
+  // The anchors of a row whose key has parts of its own besides its number (see countedPart),
+  // so its other properties agree with them: a CompanyCode key and the row's currency
+  const anchorsOf = new Map<Row, Anchors>();
 
   // Keys first, parents before children, so a child's key can hold its parent's
   for (const set of generationOrder(model, sets, fks)) {
@@ -1183,6 +1216,10 @@ function generateData(
         fk.set === set && isKeyPart(model, fk) && all[fk.principal]?.length,
     );
     keyFks.forEach((fk) => keyFksDone.add(fk));
+    const free = type.keys.filter(
+      (k) => !keyFks.some((fk) => fk.props.includes(k)),
+    );
+    const counted = countedPart(rules, set, free);
     const seqs = new Map<string, number>();
     const seen = new Set<string>();
     const out: Row[] = [];
@@ -1221,19 +1258,37 @@ function generateData(
       const parent = JSON.stringify(type.keys.map((k) => row[k]));
       const seq = (seqs.get(parent) || 0) + 1;
       seqs.set(parent, seq);
+      // The other parts' values follow the row, as its other properties do (see below)
+      const rowAnchors = anchors(rng, i + 1, count);
+      if (free.length > 1) anchorsOf.set(row, rowAnchors);
       for (const k of type.keys) {
         if (Object.hasOwn(row, k)) continue;
         const prop = type.properties[k];
-        // A rule's running number (see mock-rules.ts: a key takes no other), as written:
-        // "####0" counts by 10 itself
-        const rule = ruleFor(rules, set, k);
-        row[k] = rule
-          ? ruleValue(keyCtx(prop, rng, seq), rule.value, seq)
-          : keyValue(
+        if (k !== counted) {
+          row[k] =
+            propertyValue({
               prop,
-              keyFks.length && isItemNumber(prop) ? seq * 10 : seq,
               rng,
-            );
+              index: i + 1,
+              typeName: type.name,
+              measures: measuresOf(type.properties),
+              anchors: rowAnchors,
+              rules: own(rules, set) ?? {},
+              path: "",
+            }) ?? keyValue(prop, seq, rng);
+          continue;
+        }
+        // A rule's running number, as written: "####0" counts by 10 itself. Any other rule
+        // can't make the key unique, so the counted part keeps its number (see mock-rules.ts).
+        const rule = ruleFor(rules, set, k);
+        row[k] =
+          rule?.value.kind === "count"
+            ? ruleValue(keyCtx(prop, rng, seq), rule.value, seq)
+            : keyValue(
+                prop,
+                keyFks.length && isItemNumber(prop) ? seq * 10 : seq,
+                rng,
+              );
       }
       const key = JSON.stringify(type.keys.map((k) => row[k]));
       // A key that couldn't be made (joined to a column its parent doesn't have): no row,
@@ -1256,7 +1311,8 @@ function generateData(
       return flag && !ruleFor(rules, set, text.name) ? [{ text, flag }] : [];
     });
     all[set].forEach((row, i) => {
-      const rowAnchors = anchors(rngs[set], i + 1, all[set].length);
+      const rowAnchors =
+        anchorsOf.get(row) ?? anchors(rngs[set], i + 1, all[set].length);
       for (const prop of Object.values(type.properties)) {
         if (Object.hasOwn(row, prop.name)) continue;
         row[prop.name] = propertyValue({
@@ -1516,8 +1572,21 @@ function sourceOf(
   const props = member ? top.complexType!.properties : type.properties;
   const prop = props[member ?? name];
 
+  // A key part that counts up, or one that takes a value as any property does (see
+  // countedPart)
+  const fks = foreignKeys(model);
+  const parentFks = fks.filter((f) => f.set === set && isKeyPart(model, f));
+  const counted =
+    !member &&
+    type.keys.includes(name) &&
+    countedPart(
+      rules,
+      set,
+      type.keys.filter((k) => !parentFks.some((f) => f.props.includes(k))),
+    ) === name;
+
   const rule = ruleFor(rules, set, path);
-  if (rule)
+  if (rule && !(counted && rule.value.kind !== "count"))
     return {
       how: prop.isCollection
         ? `two values, each ${ruleHow(rule.value)}`
@@ -1527,11 +1596,10 @@ function sourceOf(
     };
 
   if (!member) {
-    const fks = foreignKeys(model);
     const fk = fks.find((f) => f.set === set && f.props.includes(name));
     if (fk) return { how: `the row it points at`, from: fk.principal };
-    if (type.keys.includes(name)) {
-      const underParent = fks.some((f) => f.set === set && isKeyPart(model, f));
+    if (counted) {
+      const underParent = parentFks.length > 0;
       return {
         how:
           prop.type === "Edm.Guid"
