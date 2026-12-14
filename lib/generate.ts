@@ -801,7 +801,12 @@ const isQuantity = (c: Ctx) =>
   c.measures.quantities.has(c.prop.name) ||
   /quantity|qty|menge/.test(c.prop.name.toLowerCase());
 
+// An exchange rate (ExchangeRate, SAP's Ukurs and Kursf): about what one major currency is in
+// another. Not a percentage, though it's named a rate.
+const isExchangeRate = (name: string) => /exchangerate|ukurs|kursf/.test(name);
+
 function numberRange(name: string): [number, number] {
+  if (isExchangeRate(name)) return [0.5, 2];
   if (
     /price|amount|cost|value|total|net|gross|salary|revenue|freight/.test(name)
   )
@@ -824,6 +829,7 @@ function integerValue(c: Ctx, type: string): number {
   let [min, max] = numberRange(c.prop.name.toLowerCase());
   const limits = INT_LIMITS[type];
   if (limits) [min, max] = [Math.max(min, limits[0]), Math.min(max, limits[1])];
+  [min, max] = [Math.ceil(min), Math.floor(max)];
   return min + int(c.rng, max - min + 1);
 }
 
@@ -1617,6 +1623,7 @@ function elementSource(
     case "Edm.Double":
     case "Edm.Single":
       if (/price/.test(lower)) return { how: "the row's product's price" };
+      if (isExchangeRate(lower)) return { how: "an exchange rate, 0.5 to 2" };
       if (
         measures.quantities.has(prop.name) ||
         /quantity|qty|menge/.test(lower)

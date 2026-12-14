@@ -843,6 +843,23 @@ describe("mock data: SAP's texts, flags and criticalities", () => {
     assert.equal(how("Loekz"), "X on about 1 row in 10, else empty");
   });
 
+  it("gives an exchange rate 0.5 to 2, not a percentage", () => {
+    const { rows, how } = docs(`
+        <Property Name="ExchangeRate" Type="Edm.Decimal" Precision="9" Scale="5"/>
+        <Property Name="Ukurs" Type="Edm.Double"/>
+        <Property Name="DiscountRate" Type="Edm.Decimal" Precision="5" Scale="2"/>`);
+    for (const r of rows) {
+      for (const p of ["ExchangeRate", "Ukurs"]) {
+        const v = Number(r[p]);
+        assert.ok(v >= 0.5 && v <= 2, `${p}: ${v}`);
+      }
+      assert.match(r.ExchangeRate as string, /^\d\.\d{5}$/);
+    }
+    // A rate that is a percentage still is
+    assert.ok(rows.some((r) => Number(r.DiscountRate) > 2));
+    assert.equal(how("ExchangeRate"), "an exchange rate, 0.5 to 2");
+  });
+
   it("gives a year the dates' year or one of the three before", () => {
     const { rows } = docs(`
         <Property Name="FiscalYear" Type="Edm.Int16"/>
