@@ -794,4 +794,25 @@ describe("mock data: SAP's texts, flags and criticalities", () => {
     assert.equal(typeof rows[0].Criticality, "number");
     assert.equal(typeof rows[0].OverallCriticality, "string");
   });
+
+  it("gives a flag's text Yes or No as the flag", () => {
+    const { rows, how } = docs(`
+        <Property Name="IsBlocked" Type="Edm.Boolean"/>
+        <Property Name="IsBlockedText" Type="Edm.String" MaxLength="10"/>
+        <Property Name="IsActive" Type="Edm.Boolean"/>
+        <Property Name="IsActive_Text" Type="Edm.String" MaxLength="10"/>
+        <Property Name="DeletedTxt" Type="Edm.String" MaxLength="1"/>
+        <Property Name="IsDeleted" Type="Edm.Boolean"/>
+        <Property Name="HeaderText" Type="Edm.String" MaxLength="40"/>`);
+    for (const r of rows) {
+      assert.equal(r.IsBlockedText, r.IsBlocked ? "Yes" : "No");
+      assert.equal(r.IsActive_Text, r.IsActive ? "Yes" : "No");
+      // Cut to its MaxLength, and the flag after it counts too
+      assert.equal(r.DeletedTxt, r.IsDeleted ? "Y" : "N");
+      assert.doesNotMatch(r.HeaderText as string, /^(Yes|No)$/);
+    }
+    assert.equal(how("IsBlockedText"), "Yes or No, as IsBlocked");
+    assert.equal(how("DeletedTxt"), "Yes or No, as IsDeleted");
+    assert.equal(how("HeaderText"), "a few words");
+  });
 });

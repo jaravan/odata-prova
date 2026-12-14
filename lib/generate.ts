@@ -1229,9 +1229,14 @@ function generateData(
     all[set] = out;
   }
 
-  // Then the other properties
+  // Then the other properties. A flag's text says Yes or No as the flag does, unless a mock
+  // rule sets it.
   for (const set of sets) {
     const type = typeOf(set);
+    const flagTexts = Object.values(type.properties).flatMap((text) => {
+      const flag = flagOf(type, text);
+      return flag && !ruleFor(rules, set, text.name) ? [{ text, flag }] : [];
+    });
     all[set].forEach((row, i) => {
       const rowAnchors = anchors(rngs[set], i + 1, all[set].length);
       for (const prop of Object.values(type.properties)) {
@@ -1247,6 +1252,8 @@ function generateData(
           path: "",
         });
       }
+      for (const { text, flag } of flagTexts)
+        row[text.name] = fit(row[flag.name] ? "Yes" : "No", text.maxLength);
     });
   }
 
@@ -1284,6 +1291,25 @@ function generateData(
     if (sets.includes(fk.principal)) headerTotals(model, all, fk, rules);
 
   return Object.fromEntries(sets.map((set) => [set, all[set]]));
+}
+
+// The flag a text of type shows: IsBlockedText, IsBlocked_Text or BlockedTxt is the text of
+// a boolean IsBlocked
+function flagOf(type: EntityType, text: Property): Property | undefined {
+  if (
+    text.type !== "Edm.String" ||
+    text.isCollection ||
+    type.keys.includes(text.name)
+  )
+    return undefined;
+  const base = /^(.+?)_?(text|txt)$/i.exec(text.name)?.[1].toLowerCase();
+  if (!base) return undefined;
+  return Object.values(type.properties).find(
+    (p) =>
+      p.type === "Edm.Boolean" &&
+      !p.isCollection &&
+      [base, `is${base}`].includes(p.name.toLowerCase()),
+  );
 }
 
 // --- Headers and items --------------------------------------------------------------------
@@ -1517,6 +1543,8 @@ function sourceOf(
       )
         return { how: "the sum of its items", from: f.set };
     }
+    const flag = flagOf(type, prop);
+    if (flag) return { how: `Yes or No, as ${flag.name}` };
   }
 
   // A collection holds two such values (see propertyValue)
