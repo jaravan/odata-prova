@@ -9,6 +9,7 @@ import {
   joinText,
   propToInternal,
 } from "./types.ts";
+import { randomUUID } from "node:crypto";
 import { HttpError, own } from "./query.ts";
 import { nextETag } from "./etag.ts";
 import type {
@@ -469,6 +470,60 @@ function defaultsOf(
   return defaults;
 }
 
+const INTEGER_TYPES = [
+  "Edm.Byte",
+  "Edm.SByte",
+  "Edm.Int16",
+  "Edm.Int32",
+  "Edm.Int64",
+];
+
+// The number after the highest of these values that are all digits, as wide as the widest
+// of them: after 4500000060 comes 4500000061, after 0042 comes 0043, and with none, 1
+function nextNumber(values: unknown[]): string {
+  const numbers = values.filter(
+    (v): v is string => typeof v === "string" && /^\d+$/.test(v),
+  );
+  const next =
+    numbers.reduce((max, v) => (BigInt(v) > max ? BigInt(v) : max), 0n) + 1n;
+  return String(next).padStart(
+    Math.max(0, ...numbers.map((v) => v.length)),
+    "0",
+  );
+}
+
+// The keys a new entity's input leaves out (or sets to null), generated, as the SAP service would number it:
+// Fiori Elements sends no key for a new draft, nor for a new entity whose create form
+// doesn't show it. A Guid key gets a GUID, and so does a string one long enough for one; an
+// integer key or a shorter string counts up, as an SAP number range does. A key of another
+// type, or a string too short for the next number, is left out.
+function newKey(
+  store: Store,
+  setName: string,
+  type: EntityType,
+  input: Record<string, unknown>,
+): Row {
+  const key: Row = {};
+  for (const k of type.keys) {
+    const given = own(input, k);
+    if (given !== undefined && given !== null) continue;
+    const prop = type.properties[k];
+    if (
+      prop.type === "Edm.Guid" ||
+      (prop.type === "Edm.String" && !(Number(prop.maxLength) < 36))
+    )
+      key[k] = randomUUID();
+    else if (INTEGER_TYPES.includes(prop.type))
+      key[k] =
+        Math.max(0, ...store.rows(setName).map((r) => Number(r[k]) || 0)) + 1;
+    else if (prop.type === "Edm.String") {
+      const next = nextNumber(store.rows(setName).map((r) => r[k]));
+      if (next.length <= Number(prop.maxLength)) key[k] = next;
+    }
+  }
+  return key;
+}
+
 function insertTree(
   svc: WriteHost,
   setName: string,
@@ -499,6 +554,12 @@ function insertTree(
     ...insertPrincipals(svc, entityType, fields, binds, given, draft),
     ...presetValues,
   });
+  // A draft's keys are generated before (see Drafts.create)
+  if (!draft)
+    for (const [k, value] of Object.entries(
+      newKey(svc.store, setName, entityType, row),
+    ))
+      row[k] = propToInternal(value, entityType.properties[k]);
   for (const k of entityType.keys) {
     if (row[k] === null || row[k] === "")
       throw new HttpError(
@@ -629,4 +690,4 @@ function deleteEntity(
   svc.store.remove(setName, entityType, key);
 }
 
-export { checkProperty, checkRequired, create, update, deleteEntity };
+export { checkProperty, checkRequired, create, newKey, update, deleteEntity };

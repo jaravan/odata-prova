@@ -36,6 +36,8 @@ A property's `DefaultValue` is what a create or a `PUT` that leaves it out gets.
 
 Annotations (`@odata.etag`, `Nav@odata.bind`) and V2's `__metadata` are fine. Properties the client may not set (`Core.Computed`, or `sap:creatable` or `sap:updatable` `"false"`) aren't required. Neither is anything in a draft, which may be incomplete until it is activated.
 
+A create that leaves out a key, or sets it to null, gets one generated, as the SAP service would number the entity: Fiori Elements sends none when the create form doesn't show it. A `Guid` key, or a string key long enough for one, gets a GUID; an integer key or a shorter string key gets the number after the highest, as an SAP number range does (`4500000061` after `4500000060`). A key of another type, or a string too short for the next number, is still required, and an empty string isn't a key.
+
 The tests load Northwind (V2 and V4) and TripPin unmodified, with every navigation working, see [test/fixtures/real](../test/fixtures/real/).
 
 An empty string is a value of a string, as ABAP's blank is, and not null: it passes `Nullable="false"`, and `Text eq ''` doesn't match null. It isn't a key. A JSON data file keeps it too, but a CSV cell left empty is null, since a CSV can't tell them apart. An empty binary is a value too. For any other type `""` is null.
