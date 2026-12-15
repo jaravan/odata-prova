@@ -1,7 +1,7 @@
 // What a protocol module supplies (protocols/v2.ts and v4.ts) and what the service hands it:
 // how literals are read and keys written, and what each kind of response looks like.
 
-import type { LiteralSyntax } from "./filter.ts";
+import type { LiteralSyntax } from "./filter-syntax.ts";
 import type { Removed } from "./delta.ts";
 import type { ODataService } from "./service.ts";
 import type {

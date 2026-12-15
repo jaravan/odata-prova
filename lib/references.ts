@@ -12,7 +12,7 @@ import { parseSegments, parseKey } from "./resource-path.ts";
 import { renewETag } from "./etag.ts";
 import { joinText } from "./types.ts";
 import { addLink, removeLink } from "./links.ts";
-import type { LiteralSyntax } from "./filter.ts";
+import type { LiteralSyntax } from "./filter-syntax.ts";
 import type { ODataService } from "./service.ts";
 import type {
   AnyNavigation,

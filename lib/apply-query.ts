@@ -3,20 +3,15 @@
 
 import { compareValues, enumNumber, isObject, toComparable } from "./types.ts";
 import { ROW_READ, sortWork, spend } from "./work.ts";
-import {
-  COMPLEX,
-  NAVIGATION,
-  compileFilter,
-  fieldAt,
-  scopeOf,
-} from "./filter.ts";
+import { compileFilter } from "./filter.ts";
+import { COMPLEX, NAVIGATION, fieldAt, scopeOf } from "./filter-syntax.ts";
 import { search } from "./search.ts";
 import type {
   Collection,
   LiteralSyntax,
   PathScope,
   Resolve,
-} from "./filter.ts";
+} from "./filter-syntax.ts";
 import { HttpError, own } from "./query.ts";
 import type {
   AnyNavigation,

@@ -8,7 +8,8 @@
 // the protocols' serializers need nothing of their own. $apply's compute transformation is
 // the same (see aggregation.ts), and so is the expression topcount and the others rank by.
 
-import { compileExpression, scopeOf } from "./filter.ts";
+import { compileExpression } from "./filter.ts";
+import { scopeOf } from "./filter-syntax.ts";
 import { HttpError, NAME, own, splitTopLevel } from "./query.ts";
 import { resolver, type QueryHost } from "./apply-query.ts";
 import type {

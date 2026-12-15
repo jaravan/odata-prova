@@ -39,7 +39,7 @@
 import { ROW_READ, sortWork, spend } from "./work.ts";
 import { applyQuery, resolver } from "./apply-query.ts";
 import type { QueryHost } from "./apply-query.ts";
-import type { Resolve } from "./filter.ts";
+import type { Resolve } from "./filter-syntax.ts";
 import { HttpError, NAME, own } from "./query.ts";
 import { topLevels, relatives, traverse } from "./hierarchy.ts";
 import { applyCompute, typedExpression } from "./compute.ts";

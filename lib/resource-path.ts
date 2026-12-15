@@ -2,7 +2,7 @@
 // keys in them.
 
 import { enumNamed, enumValue, toInternal } from "./types.ts";
-import type { LiteralSyntax } from "./filter.ts";
+import type { LiteralSyntax } from "./filter-syntax.ts";
 import { HttpError, NAME, decodeUrl, own } from "./query.ts";
 import type {
   EntityType,
