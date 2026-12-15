@@ -45,6 +45,14 @@ const SAP_FIELDS: Record<string, MockWritten> = {
   Material: "TG##",
   MaterialId: "TG##",
   Matnr: "TG##",
+  // Finance: the leading ledger, and Best Practices' chart of accounts and controlling area
+  Ledger: "0L",
+  SourceLedger: "0L",
+  Rldnr: "0L",
+  ChartOfAccounts: "YCOA",
+  Ktopl: "YCOA",
+  ControllingArea: "A000",
+  Kokrs: "A000",
 };
 
 export { SAP_FIELDS };

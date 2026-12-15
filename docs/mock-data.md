@@ -12,7 +12,7 @@ The generated rows:
   - Its first and last name, contact name and email addresses belong to one person: Hugo Silva, `hugo.silva@example.com`. A plain `Name` is what its type says: a `City`'s is the row's city, a `Product`'s its product.
   - A user is an ID as SAP has one, not a name: `CreatedByUser` `HSILVA`, with `Hugo Silva` in its `CreatedByUserDescription`. `CreatedBy`, `LastChangedBy` and `Ernam` too.
   - A status and its text agree: `O` and `Open`, `X` and `Cancelled`. A code's text, its `…Name` or `…Text`, is the same in every row with that code: `CompanyCode` 1010 has one `CompanyCodeName`.
-  - An accounting document's type sets its number range, transaction and reference: a `KR` Vendor Invoice is `1900000001`, posted with `FB60`, and an `SA` G/L posting is `0100000002`, with `FB50`.
+  - An accounting document's type sets its number range, transaction and reference: a `KR` Vendor Invoice is `1900000001`, posted with `FB60`, and an `SA` G/L posting is `0100000002`, with `FB50`. Its `DocumentReferenceID` is the supplier's invoice number: `INV-004711`.
   - A posting key fits its line's debit or credit and account type: `40` debits a G/L account, `31` credits a supplier.
   - A document with a transaction and a company code currency is posted in its company code's on most rows, at an `ExchangeRate` of 1 with equal amounts in both, and in another on about 1 in 5, with `AmountInCompanyCodeCurrency` the `AmountInTransactionCurrency` at its rate. The rate is the European Central Bank's between the two, of a fixed day, moving up to 2 % either way by the row's date, which its `ExchangeRateDate` holds, at the rate type `M`: never fetched, so the server starts offline and the rows stay the same.
   - Its material and unit come from one product, and a counted unit has a whole quantity: `5.000 PC`, but `41.650 L`. A price suits the product.
@@ -137,9 +137,9 @@ Several services can share rules, and operations, from other `config.json` files
 
 ### SAP's field names
 
-Properties named as SAP names them, in its APIs or by their DDIC names, get numbers in SAP's standard ranges with no rule, from [lib/sap-fields.ts](../lib/sap-fields.ts):
+Properties named as SAP names them, in its APIs or by their DDIC names, get numbers in SAP's standard ranges, or its standard values, with no rule, from [lib/sap-fields.ts](../lib/sap-fields.ts):
 
-| Field                | Names                                       | Numbered     |
+| Field                | Names                                       | Value        |
 | -------------------- | ------------------------------------------- | ------------ |
 | Purchase order       | `PurchaseOrder`, `PurchaseOrderId`, `Ebeln` | `45########` |
 | Purchase order item  | `PurchaseOrderItem`, `Ebelp`                | `####0`      |
@@ -152,6 +152,9 @@ Properties named as SAP names them, in its APIs or by their DDIC names, get numb
 | Supplier             | `Supplier`, `SupplierId`, `Lifnr`           | `173#####`   |
 | Customer             | `Customer`, `CustomerId`, `Kunnr`           | `171#####`   |
 | Material             | `Material`, `MaterialId`, `Matnr`           | `TG##`       |
+| Ledger               | `Ledger`, `SourceLedger`, `Rldnr`           | `0L`         |
+| Chart of accounts    | `ChartOfAccounts`, `Ktopl`                  | `YCOA`       |
+| Controlling area     | `ControllingArea`, `Kokrs`                  | `A000`       |
 
 A key named `ID`, `Id`, `Number` or `Key` goes by its entity type's name: `A_PurchaseRequisitionType.ID` is a purchase requisition's. They apply only where they fit: a number, or a text of at most 12 characters. A `Supplier` of 80 is a name, and gets one.
 

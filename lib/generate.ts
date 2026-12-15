@@ -851,6 +851,12 @@ const STRING_RULES: [RegExp, (c: Ctx) => string, How, "code"?][] = [
     { how: "M, the standard rate type" },
   ],
   [
+    // A supplier's own invoice number, which the document refers to: not one of SAP's
+    /^(documentreferenceid|xblnr)$/,
+    (c) => `INV-${pad(int(c.rng, 10 ** 6), 6)}`,
+    { how: "a supplier's invoice number, INV-######" },
+  ],
+  [
     /^(transactioncode|tcode)$/,
     (c) => c.anchors.documentType().transaction,
     { how: "follows the row's document type" },

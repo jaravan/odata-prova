@@ -1325,6 +1325,41 @@ describe("mock data: document types", () => {
   });
 });
 
+describe("mock data: SAP's finance fields", () => {
+  it("gives the ledger, chart of accounts and controlling area Best Practices'", () => {
+    const { rows, how } = keyed(
+      ["Id"],
+      `
+        <Property Name="Id" Type="Edm.Int32" Nullable="false"/>
+        <Property Name="Ledger" Type="Edm.String" MaxLength="2"/>
+        <Property Name="ChartOfAccounts" Type="Edm.String" MaxLength="4"/>
+        <Property Name="Kokrs" Type="Edm.String" MaxLength="4"/>
+        <Property Name="DocumentReferenceID" Type="Edm.String" MaxLength="16"/>`,
+    );
+    for (const r of rows) {
+      assert.equal(r.Ledger, "0L");
+      assert.equal(r.ChartOfAccounts, "YCOA");
+      assert.equal(r.Kokrs, "A000");
+      assert.match(r.DocumentReferenceID as string, /^INV-\d{6}$/);
+    }
+    assert.equal(how("Ledger"), '"0L"');
+    assert.equal(
+      how("DocumentReferenceID"),
+      "a supplier's invoice number, INV-######",
+    );
+  });
+
+  it("leaves a key named so its running number", () => {
+    const { rows } = keyed(
+      ["ChartOfAccounts"],
+      `
+        <Property Name="ChartOfAccounts" Type="Edm.String" MaxLength="4" Nullable="false"/>`,
+    );
+    assert.equal(rows.length, 30);
+    assert.equal(rows[0].ChartOfAccounts, "0001");
+  });
+});
+
 describe("mock data: debit and credit", () => {
   it("gives a posting key that fits the side and the account type", () => {
     const { rows, how } = keyed(
