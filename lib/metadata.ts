@@ -313,6 +313,7 @@ function parseMetadata(
   // Before flattenInheritance: derived types share them
   parseComputed(model, schemas, qualify);
   parseMeasures(model, schemas, qualify);
+  parseLabels(model, schemas, qualify);
 
   parseOperations(model, schemas, isV4);
   flattenInheritance(model.complexTypes, "ComplexType");
@@ -578,6 +579,41 @@ function parseMeasures(model: Model, schemas: Xml[], qualify: Qualify): void {
           /currency|waers|curr|cuky/i.test(target.name));
       p.measure = { [currency ? "currency" : "unit"]: target.name };
     }
+}
+
+// A property's Common.Label with a String, inline or in an <Annotations> block targeting
+// "Ns.Type/Prop", into p.commonLabel. The mock data generator reads it (see generate.ts).
+function parseLabels(model: Model, schemas: Xml[], qualify: Qualify): void {
+  const read = (p: Property | undefined, annotations: Xml) => {
+    for (const a of list(annotations))
+      if (
+        p &&
+        !a.Qualifier &&
+        typeof a.String === "string" &&
+        qualify(a.Term) === "com.sap.vocabularies.Common.v1.Label"
+      )
+        p.commonLabel ??= a.String;
+  };
+  const types = { ...model.entityTypes, ...model.complexTypes };
+  for (const schema of schemas) {
+    for (const t of [
+      ...(schema.EntityType || []),
+      ...(schema.ComplexType || []),
+    ])
+      for (const p of t.Property || [])
+        read(
+          types[`${schema.Namespace}.${t.Name}`]?.properties[p.Name],
+          p.Annotation,
+        );
+    for (const block of list(schema.Annotations)) {
+      const [typeName, propName, ...rest] = String(block.Target).split("/");
+      if (!rest.length)
+        read(
+          own(types, qualify(typeName))?.properties[propName],
+          block.Annotation,
+        );
+    }
+  }
 }
 
 // The attributes that name a type, an association, an action or a function

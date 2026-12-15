@@ -1061,9 +1061,16 @@ function shareOf(name: string): Share | undefined {
   return undefined;
 }
 
+// A label that says percent: "Confidence Level [%]", "Discount in Percent", "Rabatt Prozent".
+// It says more than the name, so it comes first. V2's sap:label, or V4's Common.Label.
+const percentLabel = (prop: Property) =>
+  /%|percent|prozent/i.test(prop.label ?? prop.commonLabel ?? "");
+
 // What a number named so ranges over, and whether it's a share (see spread). A whole number
 // isn't a fraction of 1.
-function numberRange(name: string, whole = false): [number, number, Share?] {
+function numberRange(prop: Property, whole = false): [number, number, Share?] {
+  if (percentLabel(prop)) return [0, 100, "a percentage"];
+  const name = prop.name.toLowerCase();
   if (isExchangeRate(name)) return [0.5, 2];
   if (
     /price|amount|cost|value|total|net|gross|salary|revenue|freight/.test(name)
@@ -1098,7 +1105,7 @@ function integerValue(c: Ctx, type: string): number {
   if (isCriticality(name)) return pick(c.rng, CRITICALITIES);
   if (isFiscalYear(name)) return yearOf(c.anchors.date());
   if (isFiscalPeriod(name)) return monthOf(c.anchors.date());
-  const [low, high, share] = numberRange(name, true);
+  const [low, high, share] = numberRange(c.prop, true);
   let [min, max] = [low, high];
   const limits = INT_LIMITS[type];
   if (limits) [min, max] = [Math.max(min, limits[0]), Math.min(max, limits[1])];
@@ -1117,11 +1124,10 @@ function decimalScale(prop: Property): number {
 function decimalValue(c: Ctx): string {
   const scale = decimalScale(c.prop);
   // A price is the row's product's: a bolt costs cents, a pump thousands
-  const [low, high, share]: [number, number, Share?] = /price/i.test(
-    c.prop.name,
-  )
-    ? c.anchors.product().price
-    : numberRange(c.prop.name.toLowerCase());
+  const [low, high, share]: [number, number, Share?] =
+    /price/i.test(c.prop.name) && !percentLabel(c.prop)
+      ? c.anchors.product().price
+      : numberRange(c.prop);
   let [min, max] = [low, high];
   if (/^\d+$/.test(c.prop.precision ?? "")) {
     const top = 10 ** (Number(c.prop.precision) - scale) - 1;
@@ -2184,8 +2190,8 @@ function sourceOf(
 }
 
 // A share's how (see spread)
-function shareHow(name: string, whole = false): How | undefined {
-  const share = numberRange(name, whole)[2];
+function shareHow(prop: Property, whole = false): How | undefined {
+  const share = numberRange(prop, whole)[2];
   if (share === "a percentage")
     return { how: "a percentage, mostly 40 to 100" };
   if (share === "a fraction")
@@ -2239,6 +2245,7 @@ function elementSource(
     case "Edm.Decimal":
     case "Edm.Double":
     case "Edm.Single":
+      if (percentLabel(prop)) return shareHow(prop)!;
       if (/price/.test(lower)) return { how: "the row's product's price" };
       if (isExchangeRate(lower)) return { how: "an exchange rate, 0.5 to 2" };
       if (
@@ -2246,7 +2253,7 @@ function elementSource(
         /quantity|qty|menge/.test(lower)
       )
         return { how: "a quantity, whole for counted units" };
-      return shareHow(lower) ?? { how: "a number" };
+      return shareHow(prop) ?? { how: "a number" };
     case "Edm.Byte":
     case "Edm.SByte":
     case "Edm.Int16":
@@ -2255,7 +2262,7 @@ function elementSource(
       if (isCriticality(lower)) return { how: "a criticality, 0 to 3" };
       if (isFiscalYear(lower)) return { how: "the year of the row's date" };
       if (isFiscalPeriod(lower)) return { how: "the month of the row's date" };
-      return shareHow(lower, true) ?? { how: "a number" };
+      return shareHow(prop, true) ?? { how: "a number" };
     case "Edm.Boolean":
       return isRareFlag(lower)
         ? { how: "true on about 1 row in 10" }

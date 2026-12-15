@@ -138,6 +138,8 @@ export interface Property {
   precision?: string;
   scale?: string;
   label?: string;
+  // A V4 document's Common.Label, inline or in an <Annotations> block (label is V2's sap:label)
+  commonLabel?: string;
   // The sap: attributes of a V2 document, without the prefix (creatable, updatable, label, ...)
   sap: Record<string, string>;
   isCollection: boolean;

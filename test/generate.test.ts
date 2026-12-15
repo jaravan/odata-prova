@@ -919,6 +919,79 @@ describe("mock data: SAP's texts, flags and criticalities", () => {
     assert.equal(how("ExchangeRate"), "an exchange rate, 0.5 to 2");
   });
 
+  it("knows a percentage by its label, V2's or V4's, whatever its name", () => {
+    // The rows of Docs in a document, and where each one's value comes from
+    const from = (xml: string) => {
+      const dir = fs.mkdtempSync(path.join(os.tmpdir(), "mock-"));
+      fs.writeFileSync(path.join(dir, "metadata.xml"), xml);
+      try {
+        const { model, store } = load(dir, 200);
+        const rules = resolveMockRules(model, []);
+        return {
+          rows: store.rows("Docs"),
+          how: (p: string) => sourceOf(model, rules, "Docs", p).how,
+        };
+      } finally {
+        fs.rmSync(dir, { recursive: true });
+      }
+    };
+    const v4 = from(`<?xml version="1.0" encoding="utf-8"?>
+<edmx:Edmx Version="4.0" xmlns:edmx="http://docs.oasis-open.org/odata/ns/edmx">
+  <edmx:Reference Uri="https://sap.github.io/odata-vocabularies/vocabularies/Common.xml">
+    <edmx:Include Namespace="com.sap.vocabularies.Common.v1" Alias="Common"/>
+  </edmx:Reference>
+  <edmx:DataServices>
+    <Schema Namespace="Z" xmlns="http://docs.oasis-open.org/odata/ns/edm">
+      <EntityType Name="Doc">
+        <Key><PropertyRef Name="Id"/></Key>
+        <Property Name="Id" Type="Edm.Int32" Nullable="false"/>
+        <Property Name="Score" Type="Edm.Decimal" Precision="5" Scale="2">
+          <Annotation Term="Common.Label" String="Match [%]"/>
+        </Property>
+        <Property Name="PriceDeviation" Type="Edm.Int16"/>
+        <Property Name="Points" Type="Edm.Int32">
+          <Annotation Term="Common.Label" String="Points"/>
+        </Property>
+      </EntityType>
+      <EntityContainer Name="C"><EntitySet Name="Docs" EntityType="Z.Doc"/></EntityContainer>
+      <Annotations Target="Z.Doc/PriceDeviation">
+        <Annotation Term="Common.Label" String="Price Deviation in Percent"/>
+      </Annotations>
+    </Schema>
+  </edmx:DataServices>
+</edmx:Edmx>`);
+    const v2 = from(`<?xml version="1.0" encoding="utf-8"?>
+<edmx:Edmx Version="1.0" xmlns:edmx="http://schemas.microsoft.com/ado/2007/06/edmx" xmlns:m="http://schemas.microsoft.com/ado/2007/08/dataservices/metadata" xmlns:sap="http://www.sap.com/Protocols/SAPData">
+  <edmx:DataServices m:DataServiceVersion="2.0">
+    <Schema Namespace="Z" xmlns="http://schemas.microsoft.com/ado/2008/09/edm">
+      <EntityType Name="Doc">
+        <Key><PropertyRef Name="Id"/></Key>
+        <Property Name="Id" Type="Edm.Int32" Nullable="false"/>
+        <Property Name="Level" Type="Edm.Double" sap:label="Confidence Level [%]"/>
+      </EntityType>
+      <EntityContainer Name="C" m:IsDefaultEntityContainer="true">
+        <EntitySet Name="Docs" EntityType="Z.Doc"/>
+      </EntityContainer>
+    </Schema>
+  </edmx:DataServices>
+</edmx:Edmx>`);
+    for (const [{ rows, how }, p] of [
+      [v4, "Score"],
+      [v4, "PriceDeviation"],
+      [v2, "Level"],
+    ] as const) {
+      const values = rows.map((r) => Number(r[p]));
+      assert.ok(
+        values.every((v) => v >= 0 && v <= 100),
+        p,
+      );
+      assert.ok(values.filter((v) => v >= 40).length > 140, p);
+      assert.equal(how(p), "a percentage, mostly 40 to 100", p);
+    }
+    assert.ok(v4.rows.some((r) => Number(r.Points) > 100));
+    assert.equal(v4.how("Points"), "a number");
+  });
+
   it("gives a percentage 0 to 100, mostly high, and a fraction 0 to 1", () => {
     const { rows, how } = docs(
       `
