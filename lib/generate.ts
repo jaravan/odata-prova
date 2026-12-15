@@ -764,6 +764,14 @@ const STRING_RULES: [RegExp, (c: Ctx) => string, How, "code"?][] = [
     "code",
   ],
   [
+    // As S/4HANA Best Practices sets them up: company code 1010's plant, sales and purchasing
+    // organization are 1010 too
+    /(plant|werks|salesorganization|vkorg|purchasingorganization|ekorg)$/,
+    (c) => c.anchors.location().companyCode,
+    { how: "the row's company code" },
+    "code",
+  ],
+  [
     // AccountingDocumentType SA, and its AccountingDocumentTypeName G/L Account Document
     /^(accountingdocumenttype_?(name|text|txt|desc|descr|description)?|blart)$/,
     (c) =>

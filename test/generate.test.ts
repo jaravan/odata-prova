@@ -795,6 +795,20 @@ describe("mock data: SAP's texts, flags and criticalities", () => {
     );
   });
 
+  it("gives a plant and sales and purchasing organizations the company code", () => {
+    const { rows, how } = docs(`
+        <Property Name="CompanyCode" Type="Edm.String" MaxLength="4"/>
+        <Property Name="Plant" Type="Edm.String" MaxLength="4"/>
+        <Property Name="SalesOrganization" Type="Edm.String" MaxLength="4"/>
+        <Property Name="Ekorg" Type="Edm.String" MaxLength="4"/>
+        <Property Name="PlantName" Type="Edm.String" MaxLength="30"/>`);
+    for (const r of rows)
+      for (const p of ["Plant", "SalesOrganization", "Ekorg"])
+        assert.equal(r[p], r.CompanyCode, p);
+    assert.ok(rows.some((r) => r.PlantName !== r.CompanyCode));
+    assert.equal(how("Plant"), "the row's company code");
+  });
+
   it("gives a status a code and its text, that agree", () => {
     const { rows } = docs(`
         <Property Name="Status" Type="Edm.String" MaxLength="1"/>
