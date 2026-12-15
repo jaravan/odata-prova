@@ -379,7 +379,14 @@ function resolveMockRules(
         type.keys.includes(prop.name) &&
         ownKeys(set).length === 1;
       if (rule.builtin && !idSized(rule, target)) continue;
-      const wrong = misfit(rule, target, isKey, rows);
+      // A code list on a key that is that property alone gives the set a row per code (a value
+      // help); one under a parent would give each parent the same rows' keys
+      const codeRows =
+        isKey && rule.value.kind === "codes" && type.keys.length === 1;
+      const wrong =
+        isKey && rule.value.kind === "codes" && !codeRows
+          ? `a code list gives a row per code only for a key of one property, ${set}'s is ${type.keys.join(", ")}`
+          : misfit(rule, target, isKey && !codeRows, rows);
       if (wrong) {
         // A rule on every set skips a set it can't fit, unless it fits none (see below)
         if (rule.set) fail(wrong);

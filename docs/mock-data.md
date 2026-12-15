@@ -100,7 +100,7 @@ A rule's value is one of these:
 
 A list is never read for `#` or `..`: to always write `A#1`, write `["A#1"]`.
 
-A key needs a running number, so every row's key is different. In a key of several parts, one part counts up, the one a rule numbers, else the last that isn't a company code, year, language, currency or country, and the others take any rule: a journal entry keyed by `CompanyCode`, `FiscalYear` and `AccountingDocument` numbers the document, and its company code and year follow the row. A foreign key always holds the key of the row it points at, so it takes no rule.
+A key needs a running number, so every row's key is different. In a key of several parts, one part counts up, the one a rule numbers, else the last that isn't a company code, year, language, currency or country, and the others take any rule: a journal entry keyed by `CompanyCode`, `FiscalYear` and `AccountingDocument` numbers the document, and its company code and year follow the row. A code list on a key of one property (a value help, such as `I_AccountingDocumentTypeVH`) gives its set a row per code, with its text, so the value help offers what the other sets hold. A foreign key always holds the key of the row it points at, so it takes no rule.
 
 ### Rule keys
 

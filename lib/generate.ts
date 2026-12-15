@@ -1240,11 +1240,21 @@ function generateData(
             Array<Row>(1 + int(rng, ITEMS_PER_PARENT)).fill(p),
           )
         : undefined;
-    const count = under
-      ? under.length
-      : sole
-        ? Math.min(rows, all[keyFks[0].principal].length)
-        : rows;
+    // A key that a code list gives (a value help: AccountingDocumentType): a row per code, in
+    // order, so the value help offers what the other sets hold
+    const keyRule =
+      type.keys.length === 1 && !keyFks.length
+        ? ruleFor(rules, set, type.keys[0])
+        : undefined;
+    const codes =
+      keyRule?.value.kind === "codes" ? keyRule.value.codes : undefined;
+    const count = codes
+      ? codes.length
+      : under
+        ? under.length
+        : sole
+          ? Math.min(rows, all[keyFks[0].principal].length)
+          : rows;
     for (let i = 0; i < count; i++) {
       const row: Row = {};
       for (const fk of keyFks)
@@ -1283,8 +1293,9 @@ function generateData(
         // A rule's running number, as written: "####0" counts by 10 itself. Any other rule
         // can't make the key unique, so the counted part keeps its number (see mock-rules.ts).
         const rule = ruleFor(rules, set, k);
-        row[k] =
-          rule?.value.kind === "count"
+        row[k] = codes
+          ? propToInternal(codes[i][0], prop)
+          : rule?.value.kind === "count"
             ? ruleValue(keyCtx(prop, rng, seq), rule.value, seq)
             : keyValue(
                 prop,
@@ -1632,6 +1643,12 @@ function sourceOf(
     ) === name;
 
   const rule = ruleFor(rules, set, path);
+  if (counted && rule?.value.kind === "codes" && type.keys.length === 1)
+    return {
+      how: `a row for each of its ${rule.value.codes.length} codes`,
+      rule,
+      from: rule.builtin ? "built-in" : rule.file,
+    };
   if (rule && !(counted && rule.value.kind !== "count"))
     return {
       how: prop.isCollection

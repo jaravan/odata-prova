@@ -1033,6 +1033,56 @@ describe("mock data: code lists", () => {
     assert.equal(how("StatusText"), '"Open"');
   });
 
+  it("gives a set keyed by a code a row per code, with its text", () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "mock-"));
+    fs.writeFileSync(
+      path.join(dir, "metadata.xml"),
+      `<?xml version="1.0" encoding="utf-8"?>
+<edmx:Edmx Version="4.0" xmlns:edmx="http://docs.oasis-open.org/odata/ns/edmx">
+  <edmx:DataServices>
+    <Schema Namespace="Z" xmlns="http://docs.oasis-open.org/odata/ns/edm">
+      <EntityType Name="Doc">
+        <Key><PropertyRef Name="Id"/></Key>${DOC}
+      </EntityType>
+      <EntityType Name="DocTypeVH">
+        <Key><PropertyRef Name="AccountingDocumentType"/></Key>
+        <Property Name="AccountingDocumentType" Type="Edm.String" MaxLength="2" Nullable="false"/>
+        <Property Name="AccountingDocumentType_Text" Type="Edm.String" MaxLength="40"/>
+      </EntityType>
+      <EntityContainer Name="C">
+        <EntitySet Name="Docs" EntityType="Z.Doc"/>
+        <EntitySet Name="DocTypeVH" EntityType="Z.DocTypeVH"/>
+      </EntityContainer>
+    </Schema>
+  </edmx:DataServices>
+</edmx:Edmx>`,
+    );
+    fs.writeFileSync(
+      path.join(dir, "config.json"),
+      JSON.stringify({ mock: { AccountingDocumentType: TYPES } }),
+    );
+    try {
+      const { model, store } = load(dir, 30);
+      assert.deepEqual(
+        store.rows("DocTypeVH"),
+        Object.entries(TYPES).map(([code, text]) => ({
+          AccountingDocumentType: code,
+          AccountingDocumentType_Text: text,
+        })),
+      );
+      // What the value help offers is what the documents hold
+      for (const r of store.rows("Docs"))
+        assert.ok(String(r.AccountingDocumentType) in TYPES);
+      const rules = resolveMockRules(model, loadConfig(dir).mock);
+      assert.equal(
+        sourceOf(model, rules, "DocTypeVH", "AccountingDocumentType").how,
+        "a row for each of its 3 codes",
+      );
+    } finally {
+      fs.rmSync(dir, { recursive: true });
+    }
+  });
+
   it("says when a code doesn't fit its property", () => {
     assert.throws(
       () =>

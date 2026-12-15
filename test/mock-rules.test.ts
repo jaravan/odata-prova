@@ -120,6 +120,7 @@ describe("mock rules: mistakes, and how to fix them", () => {
           rule("PurchaseOrderSet.TotalAmount", "lots"),
           rule("PurchaseOrderSet.OrderDate", "1..5"),
           rule("PurchaseOrderSet.Status/Code", "A"),
+          rule("PurchaseOrderItemSet.ItemPosition", { "00010": "First" }),
         ]),
       ),
       [
@@ -134,6 +135,7 @@ describe("mock rules: mistakes, and how to fix them", () => {
         'mock "PurchaseOrderSet.TotalAmount": "lots" doesn\'t fit TotalAmount (Edm.Decimal)',
         'mock "PurchaseOrderSet.OrderDate": "1..5" is a range of numbers, OrderDate is Edm.Date',
         'mock "PurchaseOrderSet.Status/Code": Status isn\'t a complex property, it has no members',
+        'mock "PurchaseOrderItemSet.ItemPosition": a code list gives a row per code only for a key of one property, PurchaseOrderItemSet\'s is PurchaseOrderId, ItemPosition',
       ],
     );
   });
