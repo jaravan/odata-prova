@@ -12,7 +12,8 @@ import { parseMetadata } from "./metadata.ts";
 import { readModelXml } from "./annotation-files.ts";
 import { loadConfig, type MockRule } from "./config.ts";
 import { resolveMockRules, type MockRules } from "./mock-rules.ts";
-import { sourceOf, humanize, type Source } from "./generate.ts";
+import { sourceOf, type Source } from "./mock-sources.ts";
+import { humanize } from "./mock-text.ts";
 import { Store } from "./store.ts";
 
 // One property of a generated set, as --explain shows it

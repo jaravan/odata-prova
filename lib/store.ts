@@ -27,7 +27,8 @@ import type {
 } from "./model.ts";
 import { joinText, keyText, propToInternal } from "./types.ts";
 import { own } from "./query.ts";
-import { foreignKeys, generateData, generateLinks } from "./generate.ts";
+import { generateData, generateLinks } from "./generate.ts";
+import { foreignKeys } from "./mock-keys.ts";
 import type { MockRules } from "./mock-rules.ts";
 import { asActive } from "./draft.ts";
 

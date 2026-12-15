@@ -9,7 +9,7 @@ import { start, get, PO_MODEL, type TestServer } from "./helpers.ts";
 import type { Row } from "../lib/model.ts";
 import { loadConfig } from "../lib/config.ts";
 import { resolveMockRules } from "../lib/mock-rules.ts";
-import { sourceOf } from "../lib/generate.ts";
+import { sourceOf } from "../lib/mock-sources.ts";
 import { EUR_RATES, RATES_DATE } from "../lib/exchange-rates.ts";
 
 const FIXTURES = path.join(import.meta.dirname, "fixtures");

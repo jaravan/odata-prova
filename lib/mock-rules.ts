@@ -15,7 +15,7 @@ import {
 } from "./config.ts";
 import type { Store } from "./store.ts";
 import { SAP_FIELDS } from "./sap-fields.ts";
-import { foreignKeys } from "./generate.ts";
+import { foreignKeys } from "./mock-keys.ts";
 import { own } from "./query.ts";
 import { propToInternal } from "./types.ts";
 
