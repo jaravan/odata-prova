@@ -99,6 +99,8 @@ interface Anchors {
   person(): Person;
   email(): string;
   date(): number;
+  // The row's status of a name (OverallStatus, and its OverallStatusText): one per name
+  status(name: string): Status;
 }
 
 // "props of set hold principalProps of principal" (see foreignKeys)
@@ -339,7 +341,19 @@ const STREETS = [
   "Park Avenue",
   "Harbour Lane",
 ];
-const STATUSES = ["Open", "In Process", "Approved", "Completed", "Cancelled"];
+// A status's code and text: a one-letter code is a status's, not its text's first letter
+// (Completed and Cancelled would both be C)
+interface Status {
+  code: string;
+  text: string;
+}
+const STATUSES: Status[] = [
+  { code: "O", text: "Open" },
+  { code: "P", text: "In Process" },
+  { code: "A", text: "Approved" },
+  { code: "C", text: "Completed" },
+  { code: "X", text: "Cancelled" },
+];
 const JOB_TITLES = [
   "Sales Manager",
   "Buyer",
@@ -418,6 +432,7 @@ function anchors(rng: Rng, index: number, count: number): Anchors {
   let person: Person | undefined;
   let emails = 0;
   let date: number | undefined;
+  const statuses = new Map<string, Status>();
   const personOf = () =>
     (person ??= { first: pick(rng, FIRST_NAMES), last: pick(rng, LAST_NAMES) });
   return {
@@ -435,6 +450,11 @@ function anchors(rng: Rng, index: number, count: number): Anchors {
         (Math.floor(((index - 1) / Math.max(count, 1)) * 330) + int(rng, 7)) *
           DAY +
         int(rng, 24 * 4) * QUARTER_HOUR),
+    status: (name) => {
+      let s = statuses.get(name);
+      if (!s) statuses.set(name, (s = pick(rng, STATUSES)));
+      return s;
+    },
   };
 }
 
@@ -663,7 +683,19 @@ const STRING_RULES: [RegExp, (c: Ctx) => string, How, "code"?][] = [
     (c) => String(new Date(c.anchors.date()).getUTCFullYear()),
     { how: "the year of the row's date" },
   ],
-  [/status/, (c) => pick(c.rng, STATUSES), { how: "a status" }],
+  [
+    /status/,
+    (c) => {
+      // A status and its text are one: OverallStatus O, OverallStatusText Open
+      const name = c.prop.name.toLowerCase();
+      const text = TEXT_SUFFIX.test(name);
+      const status = c.anchors.status(
+        name.replace(/_?(name|text|txt|desc|descr|description|code)$/, ""),
+      );
+      return text || Number(c.prop.maxLength) > 2 ? status.text : status.code;
+    },
+    { how: "a status" },
+  ],
   [
     /unit|uom|meins/,
     (c) => c.anchors.product().unit,
@@ -1379,6 +1411,23 @@ function generateData(
   // plant. Then every generated amount gets its currency's decimals, now that each row has the
   // currency it keeps; an amount a mock rule sets keeps the rule's value. Then a generated
   // header totals its items, generated or not (regenerated alone, see Store.regenerate).
+  // A code's text, where no code list gives it, is the same for the same code: the first
+  // row's. Before items take their header's, so they take a pair that agrees.
+  for (const set of sets) {
+    const type = typeOf(set);
+    for (const text of Object.values(type.properties)) {
+      const code = pairedCode(type, text, rules, set, fks);
+      if (!code) continue;
+      const first = new Map<string, PropertyValue>();
+      for (const row of all[set]) {
+        const value = row[code.name];
+        if (value === null || value === undefined) continue;
+        const k = JSON.stringify(value);
+        if (first.has(k)) row[text.name] = first.get(k)!;
+        else first.set(k, row[text.name]);
+      }
+    }
+  }
   const headed = fks.filter((fk) => isKeyPart(model, fk));
   for (const fk of headed)
     if (sets.includes(fk.set)) itemsInherit(model, all, fk, rules);
@@ -1437,6 +1486,39 @@ function codeOf(
     (p) => p.name.toLowerCase() === base,
   );
   return code && ruleFor(rules, set, code.name)?.value.kind === "codes"
+    ? code
+    : undefined;
+}
+
+// The code whose text a property of type is, when no code list gives the code nor a rule the
+// text (see codeOf): CompanyCodeName is CompanyCode's, SupplierName Supplier's. Not a flag's
+// (see flagOf), nor a foreign key, which holds what it points at.
+function pairedCode(
+  type: EntityType,
+  text: Property,
+  rules: MockRules,
+  set: string,
+  fks: ForeignKey[],
+): Property | undefined {
+  if (
+    text.type !== "Edm.String" ||
+    text.isCollection ||
+    type.keys.includes(text.name) ||
+    ruleFor(rules, set, text.name) ||
+    fks.some((f) => f.set === set && f.props.includes(text.name))
+  )
+    return undefined;
+  const base = /^(.+?)_?(name|text|txt|desc|descr|description)$/i
+    .exec(text.name)?.[1]
+    .toLowerCase();
+  const code = Object.values(type.properties).find(
+    (p) =>
+      p.name.toLowerCase() === base &&
+      p.type !== "Edm.Boolean" &&
+      !p.isCollection &&
+      !p.complexType,
+  );
+  return code && ruleFor(rules, set, code.name)?.value.kind !== "codes"
     ? code
     : undefined;
 }
@@ -1696,6 +1778,14 @@ function sourceOf(
     if (flag) return { how: `Yes or No, as ${flag.name}` };
     const code = codeOf(type, prop, rules, set);
     if (code) return { how: `the text of its ${code.name}` };
+    const paired = pairedCode(type, prop, rules, set, fks);
+    if (paired) {
+      const each = elementSource(prop, props, type.name);
+      return {
+        ...each,
+        how: `${each.how}, the same for the same ${paired.name}`,
+      };
+    }
   }
 
   // A collection holds two such values (see propertyValue)

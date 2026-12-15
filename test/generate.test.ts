@@ -691,7 +691,7 @@ describe("mock data: where a value comes from", () => {
             for (const v of [row[p]].flat())
               assert.match(
                 String(v),
-                how.endsWith("random digits") ? /^\d+$/ : /^[A-Z][\w ]* \d+$/,
+                how.includes("random digits") ? /^\d+$/ : /^[A-Z][\w ]* \d+$/,
                 `${dir} ${set}.${p}: ${how}`,
               );
         }
@@ -774,9 +774,49 @@ describe("mock data: SAP's texts, flags and criticalities", () => {
       assert.match(r.BaseUnitText as string, /^[A-Z][a-z]+( [a-z]+)+$/);
     }
     assert.equal(how("CompanyCode"), "follows the row's place");
-    assert.equal(how("CompanyCodeName"), "a company's name");
-    assert.equal(how("CurrencyName"), "its name and a number");
-    assert.equal(how("BaseUnitText"), "a few words");
+    // The same code has the same name in every row
+    const nameOf = new Map<unknown, unknown>();
+    for (const r of rows) {
+      if (!nameOf.has(r.CompanyCode))
+        nameOf.set(r.CompanyCode, r.CompanyCodeName);
+      assert.equal(r.CompanyCodeName, nameOf.get(r.CompanyCode));
+    }
+    assert.equal(
+      how("CompanyCodeName"),
+      "a company's name, the same for the same CompanyCode",
+    );
+    assert.equal(
+      how("CurrencyName"),
+      "its name and a number, the same for the same Currency",
+    );
+    assert.equal(
+      how("BaseUnitText"),
+      "a few words, the same for the same BaseUnit",
+    );
+  });
+
+  it("gives a status a code and its text, that agree", () => {
+    const { rows } = docs(`
+        <Property Name="Status" Type="Edm.String" MaxLength="1"/>
+        <Property Name="StatusText" Type="Edm.String" MaxLength="40"/>
+        <Property Name="OverallStatusCode" Type="Edm.String" MaxLength="2"/>
+        <Property Name="OverallStatus_Text" Type="Edm.String" MaxLength="40"/>
+        <Property Name="LifecycleStatus" Type="Edm.String" MaxLength="20"/>`);
+    const TEXTS: Record<string, string> = {
+      O: "Open",
+      P: "In Process",
+      A: "Approved",
+      C: "Completed",
+      X: "Cancelled",
+    };
+    for (const r of rows) {
+      assert.equal(r.StatusText, TEXTS[r.Status as string]);
+      assert.equal(r.OverallStatus_Text, TEXTS[r.OverallStatusCode as string]);
+      // A long one is a text
+      assert.ok(Object.values(TEXTS).includes(r.LifecycleStatus as string));
+    }
+    // Each status of its own
+    assert.ok(rows.some((r) => r.Status !== r.OverallStatusCode));
   });
 
   it("gives a criticality 0 to 3, mostly 0 or 3", () => {
