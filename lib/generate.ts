@@ -1046,16 +1046,45 @@ const isQuantity = (c: Ctx) =>
 // another. Not a percentage, though it's named a rate.
 const isExchangeRate = (name: string) => /exchangerate|ukurs|kursf/.test(name);
 
-function numberRange(name: string): [number, number] {
+// A share of a whole, by its name: a percentage (DiscountPercent, Confidence, TaxRate), or a
+// fraction of 1 (Ratio, Factor). A rate is a percentage only with such a word: an
+// ExchangeRate or HourlyRate isn't one.
+type Share = "a percentage" | "a fraction";
+function shareOf(name: string): Share | undefined {
+  if (
+    /percent|pct|confidence|probability|likelihood|progress|completion|utili[sz]ation|share|taxrate|discount/.test(
+      name,
+    )
+  )
+    return "a percentage";
+  if (/ratio|fraction|factor/.test(name)) return "a fraction";
+  return undefined;
+}
+
+// What a number named so ranges over, and whether it's a share (see spread). A whole number
+// isn't a fraction of 1.
+function numberRange(name: string, whole = false): [number, number, Share?] {
   if (isExchangeRate(name)) return [0.5, 2];
   if (
     /price|amount|cost|value|total|net|gross|salary|revenue|freight/.test(name)
   )
     return [10, 5000];
   if (/quantity|qty|count|stock|units|menge/.test(name)) return [1, 100];
-  if (/percent|rate|discount|ratio/.test(name)) return [0, 100];
+  const share = shareOf(name);
+  if (share === "a percentage") return [0, 100, share];
+  if (share === "a fraction" && !whole) return [0, 1, share];
   if (/year/.test(name)) return [DATE_YEAR - 3, DATE_YEAR];
   return [1, 1000];
+}
+
+// Where in its range a share falls, as real ones do: mostly 40 to 100 %, some lower, and now
+// and then at either end, which a UI must show too (a full progress bar, an empty one)
+function spread(rng: Rng): number {
+  const r = rng();
+  if (r < 0.05) return 0;
+  if (r < 0.1) return 1;
+  if (r < 0.25) return rng() * 0.4;
+  return 0.4 + rng() * 0.6;
 }
 
 const INT_LIMITS: Record<string, [number, number]> = {
@@ -1069,10 +1098,12 @@ function integerValue(c: Ctx, type: string): number {
   if (isCriticality(name)) return pick(c.rng, CRITICALITIES);
   if (isFiscalYear(name)) return yearOf(c.anchors.date());
   if (isFiscalPeriod(name)) return monthOf(c.anchors.date());
-  let [min, max] = numberRange(c.prop.name.toLowerCase());
+  const [low, high, share] = numberRange(name, true);
+  let [min, max] = [low, high];
   const limits = INT_LIMITS[type];
   if (limits) [min, max] = [Math.max(min, limits[0]), Math.min(max, limits[1])];
   [min, max] = [Math.ceil(min), Math.floor(max)];
+  if (share) return Math.round(min + spread(c.rng) * (max - min));
   return min + int(c.rng, max - min + 1);
 }
 
@@ -1086,9 +1117,12 @@ function decimalScale(prop: Property): number {
 function decimalValue(c: Ctx): string {
   const scale = decimalScale(c.prop);
   // A price is the row's product's: a bolt costs cents, a pump thousands
-  let [min, max] = /price/i.test(c.prop.name)
+  const [low, high, share]: [number, number, Share?] = /price/i.test(
+    c.prop.name,
+  )
     ? c.anchors.product().price
     : numberRange(c.prop.name.toLowerCase());
+  let [min, max] = [low, high];
   if (/^\d+$/.test(c.prop.precision ?? "")) {
     const top = 10 ** (Number(c.prop.precision) - scale) - 1;
     max = Math.min(max, top);
@@ -1097,7 +1131,7 @@ function decimalValue(c: Ctx): string {
   // Pieces are counted: 5.000 PC, where litres are measured: 41.650 L
   if (isQuantity(c) && c.anchors.product().integral)
     return (min + int(c.rng, Math.floor(max - min) + 1)).toFixed(scale);
-  return (min + c.rng() * (max - min)).toFixed(scale);
+  return (min + (share ? spread(c.rng) : c.rng()) * (max - min)).toFixed(scale);
 }
 
 // The currencies whose amounts don't have two decimals
@@ -2149,6 +2183,16 @@ function sourceOf(
     : each;
 }
 
+// A share's how (see spread)
+function shareHow(name: string, whole = false): How | undefined {
+  const share = numberRange(name, whole)[2];
+  if (share === "a percentage")
+    return { how: "a percentage, mostly 40 to 100" };
+  if (share === "a fraction")
+    return { how: "a fraction of 1, mostly 0.4 to 1" };
+  return undefined;
+}
+
 // Where one value of prop comes from, of props, its type's (typeName) properties, when no
 // rule, key or header decides it
 function elementSource(
@@ -2202,7 +2246,7 @@ function elementSource(
         /quantity|qty|menge/.test(lower)
       )
         return { how: "a quantity, whole for counted units" };
-      return { how: "a number" };
+      return shareHow(lower) ?? { how: "a number" };
     case "Edm.Byte":
     case "Edm.SByte":
     case "Edm.Int16":
@@ -2211,7 +2255,7 @@ function elementSource(
       if (isCriticality(lower)) return { how: "a criticality, 0 to 3" };
       if (isFiscalYear(lower)) return { how: "the year of the row's date" };
       if (isFiscalPeriod(lower)) return { how: "the month of the row's date" };
-      return { how: "a number" };
+      return shareHow(lower, true) ?? { how: "a number" };
     case "Edm.Boolean":
       return isRareFlag(lower)
         ? { how: "true on about 1 row in 10" }

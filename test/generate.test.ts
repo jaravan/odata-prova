@@ -919,6 +919,44 @@ describe("mock data: SAP's texts, flags and criticalities", () => {
     assert.equal(how("ExchangeRate"), "an exchange rate, 0.5 to 2");
   });
 
+  it("gives a percentage 0 to 100, mostly high, and a fraction 0 to 1", () => {
+    const { rows, how } = docs(
+      `
+        <Property Name="Confidence" Type="Edm.Double"/>
+        <Property Name="CompletionPct" Type="Edm.Byte"/>
+        <Property Name="TaxRate" Type="Edm.Decimal" Precision="5" Scale="2"/>
+        <Property Name="HourlyRate" Type="Edm.Decimal" Precision="9" Scale="2"/>
+        <Property Name="Ratio" Type="Edm.Decimal" Precision="5" Scale="4"/>
+        <Property Name="PackFactor" Type="Edm.Int32"/>`,
+      200,
+    );
+    const of = (p: string) => rows.map((r) => Number(r[p]));
+    for (const p of ["Confidence", "CompletionPct", "TaxRate"]) {
+      const values = of(p);
+      assert.ok(
+        values.every((v) => v >= 0 && v <= 100),
+        p,
+      );
+      // Most at 40 or more, some lower, and both ends now and then
+      assert.ok(values.filter((v) => v >= 40).length > 140, p);
+      assert.ok(
+        values.some((v) => v > 0 && v < 40),
+        p,
+      );
+      assert.ok(values.includes(0) && values.includes(100), p);
+    }
+    assert.ok(of("CompletionPct").every(Number.isInteger));
+    assert.ok(of("Ratio").every((v) => v >= 0 && v <= 1));
+    // A rate without a word for a share isn't one, nor is a whole factor a fraction
+    assert.ok(of("HourlyRate").some((v) => v > 100));
+    assert.ok(of("PackFactor").some((v) => v > 1));
+    assert.equal(how("Confidence"), "a percentage, mostly 40 to 100");
+    assert.equal(how("CompletionPct"), "a percentage, mostly 40 to 100");
+    assert.equal(how("Ratio"), "a fraction of 1, mostly 0.4 to 1");
+    assert.equal(how("HourlyRate"), "a number");
+    assert.equal(how("PackFactor"), "a number");
+  });
+
   it("gives a year the dates' year or one of the three before", () => {
     const { rows } = docs(`
         <Property Name="ModelYear" Type="Edm.Int32"/>`);
