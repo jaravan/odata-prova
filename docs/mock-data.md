@@ -1,36 +1,42 @@
 # Mock data
 
-Each entity set without a data file gets 20 generated rows, the same ones on every start within a year. A set of items, whose key holds its parent's (an order's items), gets 1 to 5 rows under each parent instead, as no SAP document is without items ([lib/generate.ts](../lib/generate.ts)). It's decided per entity set: write files for some sets, and let the rest be generated. A key the type can't hold more of ends the rows: an `Edm.Byte` key gets 255 at most, a `MaxLength="1"` one 9.
+Each entity set without a data file gets 20 generated rows. Every start generates the same rows, until the year changes. A set of items, whose key includes its parent's key (an order's items), gets 1 to 5 rows for each parent instead, because every SAP document has items ([lib/generate.ts](../lib/generate.ts)). This is decided per entity set: write data files for some sets, and the others are generated. When a key's type can't hold more values, there are no more rows: an `Edm.Byte` key gets at most 255, a `MaxLength="1"` key at most 9.
 
 The generated rows:
 
 - **Fit the metadata:** MaxLength, Precision and Scale, enums and complex types.
-- **Look plausible:** the property name picks the value: a `Currency` holds EUR or USD, an `Email` an address, a `City` a city. Where the metadata says more, that wins over the name.
-  - A code's name or text isn't the code: `CompanyCodeName` is `Company Code 1010`, not `1010`.
-  - A `…Criticality` is 0 to 3, and an `IsBlockedText` says Yes or No as `IsBlocked` is. A deletion or blocked flag (`IsDeleted`, `DeletionIndicator`, `Loekz`, `IsBlocked`, `Sperr`) is set on about 1 row in 10.
-  - A percentage is 0 to 100, mostly 40 or more, now and then 0 or 100. It's known by its name (`DiscountPercent`, `Confidence`, `TaxRate`), its label (`Confidence Level [%]`, in `sap:label` or `Common.Label`) or its unit (`Measures.Unit` `%`), and its unit property holds `%`. A decimal `Ratio` or `Factor` is 0 to 1 the same way. An `ExchangeRate` or `HourlyRate` isn't a percentage.
-  - A number keeps within its `Validation.Minimum` and `Maximum`. A `UI.DataPoint` shown as progress is 0 to its `TargetValue` (100 without one, or the row's own when it's a path), and one shown as a rating 0 to its target (5) in steps of 0.5.
+- **Match the property name:** a `Currency` holds EUR or USD, an `Email` an address, a `City` a city. Where the metadata gives more information (a label, a unit, limits), it takes precedence over the name.
+  - The name or text of a code isn't the code itself: `CompanyCodeName` is `Company Code 1010`, not `1010`.
+  - A `…Criticality` is 0 to 3. An `IsBlockedText` is Yes or No, matching `IsBlocked`. A deletion or blocked flag (`IsDeleted`, `DeletionIndicator`, `Loekz`, `IsBlocked`, `Sperr`) is set on about 1 row in 10.
+  - A percentage is 0 to 100: mostly 40 or more, and occasionally exactly 0 or 100. A number is a percentage by its name (`DiscountPercent`, `Confidence`, `TaxRate`), its label (`Confidence Level [%]`, in `sap:label` or `Common.Label`) or its unit (`Measures.Unit` `%`). The property that holds a percentage's unit gets `%`. A decimal `Ratio` or `Factor` is 0 to 1, spread the same way. An `ExchangeRate` or `HourlyRate` isn't a percentage.
+  - A number stays between its `Validation.Minimum` and `Maximum`. A number that a `UI.DataPoint` shows as progress is 0 to its `TargetValue`: 100 without one, or the row's value of the target property when the target is a path. One shown as a rating is 0 to its target, 5 without one, in steps of 0.5.
   - An amount's currency and a quantity's unit are the properties the metadata names (`Measures.ISOCurrency`, `Measures.Unit`, `sap:unit`).
 - **Number SAP's documents as SAP does:** a purchase order is `4500000001`, a supplier ID `17300001`, by SAP's field names (`PurchaseOrder`, `Ebeln`, `Lifnr`, ...), see [SAP's field names](#saps-field-names).
-- **Agree within a row:**
-  - A row's city, postal code, region, country, currency, language and company code belong together: Walldorf, 69190, Germany, EUR, 1010. Its plant, sales and purchasing organization are its company code, as SAP's Best Practices set them up, and their names say so: `Company Code 1010`, `Plant 1010`. Its storage location is one of the plant's: `101A` or `101B`.
-  - Its first and last name, contact name and email addresses belong to one person: Hugo Silva, `hugo.silva@example.com`. A plain `Name` is what its type says: a `City`'s is the row's city, a `Product`'s its product.
-  - A user is an ID as SAP has one, not a name: `CreatedByUser` `HSILVA`, with `Hugo Silva` in its `CreatedByUserDescription`. `CreatedBy`, `LastChangedBy` and `Ernam` too.
-  - A status and its text agree: `O` and `Open`, `X` and `Cancelled`. A code's text, its `…Name` or `…Text`, is the same in every row with that code: `CompanyCode` 1010 has one `CompanyCodeName`.
-  - An accounting document's type (`SA`, `KR`, `DR`, `RE`, `RV` or `WE`) sets its number range, transaction and reference: a `KR` Vendor Invoice is `1900000001`, posted with `FB60`, and an `SA` G/L posting is `0100000002`, with `FB50`. Its `DocumentReferenceID` is the supplier's invoice number: `INV-004711`.
-  - A posting key fits its line's debit or credit and account type: `40` debits a G/L account, `31` credits a supplier.
-  - A document with a transaction and a company code currency is posted in its company code's on most rows, at an `ExchangeRate` of 1 with equal amounts in both, and in another on about 1 in 5, with `AmountInCompanyCodeCurrency` the `AmountInTransactionCurrency` at its rate. An `ExchangeRate` outside such a document, a number or a text, is 0.5 to 2. The rate is the European Central Bank's between the two, of a fixed day, moving up to 2 % either way by the row's date, which its `ExchangeRateDate` holds, at the rate type `M`: never fetched, so the server starts offline and the rows stay the same.
-  - Its material and unit come from one product, and a counted unit has a whole quantity: `5.000 PC`, but `41.650 L`. A price suits the product.
-  - An amount has its currency's decimals, as SAP's table `TCURX` has them: `25487.00 JPY`, `25.487 KWD` (in a property whose `Scale` holds three), and two for the rest. Its currency is the property the metadata gives it, or the row's only currency when the amount is named like one (`NetPrice`, `TotalAmount`).
-  - Its dates are in order: created or ordered first, then changed, shipped or due. An open validity ends on `9999-12-31`. Later rows have later dates, as document numbers do. Dates fall in last year, and a number named like a year (`ModelYear`) is last year or one of the three before. A fiscal year and period are the year and month of the row's date: `2025` and `003` for a posting in March.
-- **Agree with their header:** an order's items have its currency, exchange rate and its date, company code and plant, and its total is the sum of theirs, when it's clear which properties those are. Every order has 1 to 5 items, numbered as SAP numbers them: `00010`, `00020`.
-- **Link up:** foreign keys point at real rows, so navigation and `$expand` work.
+- **Match within a row:**
+  - A row's city, postal code, region, country, currency, language and company code are from one place: Walldorf, 69190, Germany, EUR, 1010.
+  - Its plant, sales organization and purchasing organization have its company code, and their names include it: `Company Code 1010`, `Plant 1010`. Its storage location is one of the plant's: `101A` or `101B`.
+  - Its first and last name, contact name and email addresses are one person's: Hugo Silva, `hugo.silva@example.com`. A property named just `Name` depends on its entity type: a `City`'s is the row's city, a `Product`'s is its product.
+  - A user is an SAP-style user ID, not a name: `CreatedByUser` is `HSILVA`, and its `CreatedByUserDescription` is `Hugo Silva`. The same for `CreatedBy`, `LastChangedBy` and `Ernam`.
+  - A status code and its text match: `O` is `Open`, `X` is `Cancelled`. A code's text (its `…Name` or `…Text`) is the same in every row with that code: company code 1010 has one `CompanyCodeName`.
+  - An accounting document's type (`SA`, `KR`, `DR`, `RE`, `RV` or `WE`) sets its number range, transaction code and reference type: a `KR` vendor invoice is `1900000001`, posted with `FB60`, and an `SA` G/L posting is `0100000002`, posted with `FB50`. Its `DocumentReferenceID` is the supplier's invoice number: `INV-004711`.
+  - A posting key matches the line's debit or credit and its account type: `40` debits a G/L account, `31` credits a supplier.
+  - Its material and unit are from one product, and a quantity in a counted unit is a whole number: `5.000 PC`, but `41.650 L`. A price is in the product's usual price range.
+  - An amount has its currency's decimals, as SAP's table `TCURX` defines them: `25487.00 JPY`, `25.487 KWD` (in a property whose `Scale` allows three), and two for the others. Its currency is the property the metadata names, or the row's only currency when the amount's name says it's an amount (`NetPrice`, `TotalAmount`).
+  - Its dates are in order: created or ordered first, then changed, shipped or due. An open validity ends on `9999-12-31`. Later rows have later dates, as later document numbers do. Dates are in last year. A number named like a year (`ModelYear`) is last year or one of the three years before. A fiscal year and period are the year and month of the row's date: `2025` and `003` for a posting in March.
+- **Use two currencies, where a document has them:**
+  - When a document has a transaction currency and a company code currency, about 4 rows in 5 are in the company code's currency, with an `ExchangeRate` of 1 and the same amount in both.
+  - About 1 row in 5 is in another currency. The rate is the European Central Bank's rate between the two currencies on a fixed day, varied by up to 2 % with the row's date. `AmountInCompanyCodeCurrency` is `AmountInTransactionCurrency` converted at that rate.
+  - `ExchangeRateDate` is the row's date, and `ExchangeRateType` is `M`.
+  - The rates are built into the server. It never fetches them, so it runs without a network connection and generates the same rows every time.
+  - An `ExchangeRate` outside such a document, a number or a text, is 0.5 to 2.
+- **Match their header:** an order's items have the order's currency, exchange rate and its date, company code and plant. The order's total is the sum of its items' totals, when it's clear which properties those are. Every order has 1 to 5 items, numbered as SAP numbers them: `00010`, `00020`.
+- **Point at existing rows:** foreign keys hold the keys of rows that exist, so navigation and `$expand` work.
 
 `MOCK_ROWS=50` changes the row count. `MOCK_ROWS=0` turns generation off. A data file with only a header row keeps its entity set empty.
 
 ## Changing a column
 
-When some generated values are only a stand-in, the startup says so in one line:
+When some generated values are only placeholders, the startup log says so in one line:
 
 ```
   2 properties use filler values: add --explain to see them, and what to put in config.json
@@ -66,7 +72,7 @@ Paste it into `MySrv/config.json`, inside `{ }`, and edit the values:
 }
 ```
 
-Save it, and refresh the app: every generated order has one of those Incoterms, FOB the most, and a project numbered `PRJ-0001`, `PRJ-0002`, and so on. Any property can have a rule, not only the ones `--explain` lists. `--explain all` shows how every property is generated, and what decides it.
+Save it, and refresh the app: every generated order has one of those Incoterms, most often FOB, and a project numbered `PRJ-0001`, `PRJ-0002`, and so on. Any property can have a rule, not only the ones `--explain` lists. `--explain all` shows how every property is generated, and what decides it.
 
 ## Editing the generated data
 
@@ -110,7 +116,7 @@ A rule's value is one of these:
 
 A list is never read for `#` or `..`: to always write `A#1`, write `["A#1"]`.
 
-A key needs a running number, so every row's key is different. In a key of several parts, one part counts up, the one a rule numbers, else the last that isn't a company code, year, language, currency or country, and the others take any rule: a journal entry keyed by `CompanyCode`, `FiscalYear` and `AccountingDocument` numbers the document, and its company code and year follow the row. A code list on a key of one property (a value help, such as `I_AccountingDocumentTypeVH`) gives its set a row per code, with its text, so the value help offers what the other sets hold. A foreign key always holds the key of the row it points at, so it takes no rule.
+A key needs a running number, so that every row's key is different. In a key of several parts, only one part counts up: the part a rule numbers, otherwise the last part that isn't a company code, year, language, currency or country. The other parts can have any rule. For example, a journal entry with the key `CompanyCode`, `FiscalYear` and `AccountingDocument` numbers the document, and its company code and year are the row's own. A code list on a key of one property (a value help, such as `I_AccountingDocumentTypeVH`) gives its entity set one row per code, with its text, so the value help lists the same codes the other entity sets use. A foreign key always holds the key of the row it points at, so it can't have a rule.
 
 ### Rule keys
 
@@ -134,7 +140,7 @@ Several services can share rules, and operations, from other `config.json` files
 
 `extends` is a path, relative to the file that names it, or a list of them. Those files can extend others in turn. With Docker, mount the shared folder too: `-v "$PWD/shared:/models/shared:ro"`.
 
-### Which rule wins
+### Which rule applies
 
 - A `"Set.Property"` rule over a `"Property"` rule.
 - The model's own `config.json` over a file it extends, and a later file of an `extends` list over an earlier one.
@@ -170,11 +176,11 @@ Properties named as SAP names them, in its APIs or by their DDIC names, get numb
 | Chart of accounts         | `ChartOfAccounts`, `Ktopl`                                                            | `YCOA`                                                  |
 | Controlling area          | `ControllingArea`, `Kokrs`                                                            | `A000`                                                  |
 
-A key named `ID`, `Id`, `Number` or `Key` goes by its entity type's name: `A_PurchaseRequisitionType.ID` is a purchase requisition's. A value applies only where it fits the property, and a running number only to a number or a text of at most 12 characters: a `Supplier` of 80 is a name, and gets one.
+A key named `ID`, `Id`, `Number` or `Key` gets the value for its entity type's name: `A_PurchaseRequisitionType.ID` is numbered as a purchase requisition. A value applies only where it fits the property, and a running number only to a number or a text of at most 12 characters: a `Supplier` of 80 is a name, and gets one.
 
 ### Mistakes
 
-A rule that doesn't fit the model stops the start, every mistake listed with how to fix it:
+A rule that doesn't fit the model stops the server from starting. The log lists every mistake, with how to fix it:
 
 ```
 MySrv/config.json: 2 mock rules that don't fit the model:
@@ -197,13 +203,13 @@ MySrv/config.json: mock rules changed
 ```
 
 - **Your writes are kept.** A set changed by a write since the start keeps its rows. So does a set whose rows other kept rows point at, when the new rules change its keys: `PurchaseOrderSet: kept, PurchaseOrderItemSet refers to it and has your changes`.
-- **Only the sets that come out different** are replaced. Their delta links answer `410 Gone`, as after a restart.
+- **Only the sets whose generated rows differ** are replaced. Their delta links answer `410 Gone`, as after a restart.
 - **Not with `--persist`:** there the rules apply at the next start, see below.
 - **Only the mock rules.** A change to `operations`, `metadata.xml` or a data file needs a restart.
 
 ### With --persist
 
-With `--persist`, the generated rows are saved at the first start, and loaded from then on. At each start after, the generated sets are generated again, by the rules as they are then, and the ones that come out different replace what was saved:
+With `--persist`, the generated rows are saved at the first start, and loaded from then on. At each start after, the generated sets are generated again, by the rules as they are then, and the sets whose rows differ replace what was saved:
 
 ```
 Saved state: loaded from MySrv.db (the rows above are not used)

@@ -28,7 +28,7 @@ curl -X POST "$S/v2/PurchaseOrderSrv/ApprovePurchaseOrder?PurchaseOrderId='45000
 
 ```sh
 npx odata-prova ./MySrv                          # the latest version
-npx odata-prova@0.21.0 ./MySrv --port 4004       # a pinned one, another port
+npx odata-prova@1.2.0 ./MySrv --port 4004        # a pinned one, another port
 MOCK_ROWS=50 PAGE_SIZE=100 npx odata-prova ./MySrv   # settings as variables
 
 npx odata-prova ./MySrv --explain                # filler values, and what to add to config.json
@@ -66,9 +66,9 @@ docker run --rm -v "$PWD/MySrv:/models/MySrv:ro" ghcr.io/jaravan/odata-prova nod
 docker run --rm -v "$PWD/MySrv:/models/MySrv:ro" ghcr.io/jaravan/odata-prova node server.js --explain all
 ```
 
-Paste what it proposes into `MySrv/config.json` on your side. A running container picks the change up through the mount, and regenerates the rows: no restart, see [Changing a column](mock-data.md#changing-a-column).
+Paste what it proposes into `MySrv/config.json` on your side. A running container reads the change through the mount, and generates the rows again: no restart, see [Changing a column](mock-data.md#changing-a-column).
 
-`--write-data` writes the generated rows to `MySrv/data/`, to edit them. It needs the folder writable (no `:ro`), and `--user` makes the files yours, not the container's:
+`--write-data` writes the generated rows to `MySrv/data/`, to edit them. It needs the folder writable (no `:ro`), and `--user` makes you the owner of the files, not the container's user:
 
 ```sh
 docker run --rm --user "$(id -u):$(id -g)" -v "$PWD/MySrv:/models/MySrv" ghcr.io/jaravan/odata-prova node server.js --write-data

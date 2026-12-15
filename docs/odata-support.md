@@ -15,7 +15,7 @@ Singletons aren't served: the startup log lists each one (`not served: Singleton
 
 In a CSV data file, a complex or collection value goes in its cell as JSON.
 
-Writes and data files are checked against the metadata. Each of these is a `400` (`InvalidValue`), and a data file with one stops the start, naming it:
+Writes and data files are checked against the metadata. Each of these is a `400` (`InvalidValue`). In a data file, the server doesn't start, and the log names the file:
 
 - a value that doesn't fit its type:
   - a number written other than in decimal (`0x10`), or an enum value that isn't a member, by name or by value (several, for an `IsFlags` type: `Read,Write`)
@@ -29,12 +29,12 @@ Writes and data files are checked against the metadata. Each of these is a `400`
 - a value of the wrong JSON type: `123` for a string, `"true"` for a boolean (numbers may come as strings)
 - a string longer than its `MaxLength`
 - in a write, a field the type doesn't have, unless the type is `OpenType="true"` (its undeclared properties aren't stored). `metadata.xml` says what an entity has, so a data file's other columns are ignored rather than refused, and the startup log names them, in case one is a typo
-- a foreign key that disagrees with what else the request says: a bind, an inline parent, or the parent in the URL. A single-valued navigation both bound and given inline is the same mistake
-- related entities where there is no creating them: inline in a `PATCH` or `PUT`, which link with `@odata.bind` instead, or a navigation's value that isn't an entity, or a list of them for a collection. A list for a single-valued navigation is one of these. In an update, `null` or an empty list is fine on a row with nothing there, as is V2's `__deferred`, but on a row that has some it would read as removing them, which is what `$ref` is for
+- a foreign key that doesn't match what else the request says: a bind, an inline parent, or the parent in the URL. A single-valued navigation both bound and given inline is the same mistake
+- related entities where they can't be created: inline in a `PATCH` or `PUT`, which link with `@odata.bind` instead, or a navigation's value that isn't an entity, or a list of them for a collection. A list for a single-valued navigation is one of these. In an update, `null` or an empty list is fine on a row with nothing there, as is V2's `__deferred`, but on a row that has some it would read as removing them, which is what `$ref` is for
 
 A property's `DefaultValue` is what a create or a `PUT` that leaves it out gets. One that isn't a value of the property (`abc` for an `Edm.Int32`, or V2's `0M`) is ignored, and left out of the generated `$metadata`, with a line in the startup log.
 
-Annotations (`@odata.etag`, `Nav@odata.bind`) and V2's `__metadata` are fine. Properties the client may not set (`Core.Computed`, or `sap:creatable` or `sap:updatable` `"false"`) aren't required. Neither is anything in a draft, which may be incomplete until it is activated.
+Annotations (`@odata.etag`, `Nav@odata.bind`) and V2's `__metadata` are accepted. Properties the client may not set (`Core.Computed`, or `sap:creatable` or `sap:updatable` `"false"`) aren't required. Neither is anything in a draft, which may be incomplete until it is activated.
 
 A create that leaves out a key, or sets it to null, gets one generated, as the SAP service would number the entity: Fiori Elements sends none when the create form doesn't show it. A `Guid` key, or a string key long enough for one, gets a GUID; an integer key or a shorter string key gets the number after the highest, as an SAP number range does (`4500000061` after `4500000060`). A key of another type, or a string too short for the next number, is still required, and an empty string isn't a key.
 
@@ -92,8 +92,8 @@ Every `*.xml` file in the model folder's `annotations/` folder is merged into th
 The server also answers the catalog service's URL for the file, which the app requests: `annotations/<TechnicalName>.xml` as written (the name's case aside), or without one, the annotations of the V2 `$metadata`. The startup log says which, once per file. The app reaches it through a second backend in `ui5.yaml`, for `/sap/opu/odata/IWFND/CATALOGSERVICE` (see [Your app](../README.md#your-app)). Without that, UI5 logs the request's failure, and the app still works on the annotations in `$metadata`.
 
 - Its blocks go at the end of the `<Schema>` with the `<EntityContainer>`, where Gateway puts its own, in V4's namespace.
-- Its `<edmx:Reference>` elements go with `metadata.xml`'s, except those `metadata.xml` (or an earlier file) already has, and the one naming the service itself (`<edmx:Include Namespace="<SRV>" Alias="SAP"/>`). A target written with that alias, or with a `<Schema Alias>` of `metadata.xml`, is written with the schema's namespace: `SAP.Flight/Carrier` becomes `ZFLIGHT_SRV.Flight/Carrier`. A second alias for a namespace `metadata.xml` has is fine, as Gateway writes them; an alias `metadata.xml` has for another namespace stops the startup.
-- An annotation the file sets (the same target, term and qualifier) replaces `metadata.xml`'s, and a later file's an earlier one's: as on SAP, where the VAN wins over `$metadata`. That holds for one in a block and for one written inline on the element. In the generated V4 metadata, a `sap:` attribute isn't turned into a term the file sets either (see above).
+- Its `<edmx:Reference>` elements go with `metadata.xml`'s, except those `metadata.xml` (or an earlier file) already has, and the one naming the service itself (`<edmx:Include Namespace="<SRV>" Alias="SAP"/>`). A target written with that alias, or with a `<Schema Alias>` of `metadata.xml`, is written with the schema's namespace: `SAP.Flight/Carrier` becomes `ZFLIGHT_SRV.Flight/Carrier`. A second alias for a namespace `metadata.xml` has is fine, as Gateway writes them; an alias `metadata.xml` has for another namespace stops the server from starting.
+- An annotation the file sets (the same target, term and qualifier) replaces `metadata.xml`'s, and a later file's an earlier one's: as on SAP, where the VAN takes precedence over `$metadata`. That holds for one in a block and for one written inline on the element. In the generated V4 metadata, a `sap:` attribute isn't turned into a term the file sets either (see above).
 - A target `metadata.xml` doesn't have, from a VAN of another version of the service, is kept and named in a warning at startup.
 
 The startup log names each file:
@@ -113,7 +113,7 @@ A system query option the protocol doesn't have is a `400`: a misspelt `$fliter`
 
 `$format` says what a resource is answered in, and one the server doesn't have is a `501`: the service document and the data are JSON, and `$metadata` is XML. A `$` may be written `%24`, as in `%24metadata`. Any method but `POST` on `$batch` is a `405`.
 
-A `$select` of something that is neither a property nor a navigation of the type is a `400`, like an unknown `$expand`. So is an unknown name in `$filter` or `$orderby`, from the request alone: whether a row gets to it doesn't matter. V4 has no `$select` through a navigation, so `$select=Nav/Prop` is a `400` too: write `$expand=Nav($select=Prop)`. V2 does: `$expand=Nav&$select=Nav/Prop` gives only that, at each level. In V4, `$select` also goes into a complex value: `$select=Addr/City` gives `"Addr": {"City": "Athens"}`, at any depth (`Place/Addr/City`), in each item of a collection, and with an `$apply` whose rows are still entities. A complex value selected whole as well is whole. V2 has no such path, so there `$select=Addr/City` is a `400`: select `Addr`. An entity always has its key properties, whatever `$select` says, in an `$expand`, a delta and an `$apply` result that is still entities too: UI5's V4 model reads which entity it is from them, and CAP sends them the same way. Rows that are aggregates have no key, and get none. The context URL still lists only what was selected. With a `$select` or an `$expand`, the V4 context URL lists what it selected, computed properties, paths into complex values and expanded navigations included, each navigation with what it selects or expands: `$metadata#Products(Name,Total,Category(Name))`, `$metadata#Items(ID,Addr/City)`, `$metadata#Orders(Items(Product()))` for `$expand=Items($expand=Product)`.
+A `$select` of something that is neither a property nor a navigation of the type is a `400`, like an unknown `$expand`. So is an unknown name in `$filter` or `$orderby`, checked from the request alone, whatever the rows hold. V4 has no `$select` through a navigation, so `$select=Nav/Prop` is a `400` too: write `$expand=Nav($select=Prop)`. V2 does: `$expand=Nav&$select=Nav/Prop` gives only that, at each level. In V4, `$select` also goes into a complex value: `$select=Addr/City` gives `"Addr": {"City": "Athens"}`, at any depth (`Place/Addr/City`), in each item of a collection, and with an `$apply` whose rows are still entities. A complex value selected whole as well is whole. V2 has no such path, so there `$select=Addr/City` is a `400`: select `Addr`. An entity always has its key properties, whatever `$select` says, in an `$expand`, a delta and an `$apply` result that is still entities too: UI5's V4 model reads which entity it is from them, and CAP sends them the same way. Rows that are aggregates have no key, and get none. The context URL still lists only what was selected. With a `$select` or an `$expand`, the V4 context URL lists what it selected, computed properties, paths into complex values and expanded navigations included, each navigation with what it selects or expands: `$metadata#Products(Name,Total,Category(Name))`, `$metadata#Items(ID,Addr/City)`, `$metadata#Orders(Items(Product()))` for `$expand=Items($expand=Product)`.
 
 `$filter` includes the V4 lambda operators, which Fiori Elements V4 sends for filter fields on a to-many navigation: `Items/any(i:i/Material eq 'MAT-1001')`, `Items/all(i:i/Unit eq 'TO')` and `Items/any()`. They work over navigations and collection-valued properties (`Emails/any(e:endswith(e,'contoso.com'))`), nest, and take `$it` for the entity outside the lambda.
 
@@ -139,9 +139,9 @@ Null follows the spec, and a filter leaves out a row it can't say is true:
 
 `has` compares an enum with its members: `Perms has NS.Perm'Read,Write'`. An enum's literal is its type and member, by name or value, `Color eq NS.Color'Red'`, by namespace or alias, in a key too. A type or member that doesn't exist is a `400`, not an empty answer. `hour`, `minute` and `second` read an `Edm.TimeOfDay` as well as a date and time.
 
-`$filter` and `$orderby` follow paths through single-valued navigations and complex values, `Addr/City eq 'Athens'` or `Customer/Addr/City`, and a lambda's variable through a complex item's fields. What leads nowhere, a null `Addr`, gives `null`.
+`$filter` and `$orderby` follow paths through single-valued navigations and complex values, `Addr/City eq 'Athens'` or `Customer/Addr/City`, and a lambda's variable through a complex item's fields. A path through a null value, such as a null `Addr`, gives `null`.
 
-A property may be named like an operator or a literal (`Div`, `Or`, `True`, `Null`): `Div eq 5` reads the property, and `Add add 1` each as it should. Lower-case `true`, `false`, `null` and `not` are always the keyword.
+A property may be named like an operator or a literal (`Div`, `Or`, `True`, `Null`): `Div eq 5` reads the property, and `Add add 1` reads the property `Add` and the operator `add`. Lower-case `true`, `false`, `null` and `not` are always the keyword.
 
 ### Search (`$search`)
 
@@ -212,7 +212,7 @@ GET /odata/v4/MySrv/PurchaseOrderSet?$filter=Status eq 'Open'&$deltatoken=m1x2k3
   "@odata.deltaLink": "/odata/v4/MySrv/PurchaseOrderSet?$filter=Status eq 'Open'&$deltatoken=m1x2k3-2" }
 ```
 
-The delta has the entities added or changed that match the link's `$filter` and `$search`, with its `$select` and `$expand`. Each entity that matched before and is deleted, or no longer matches, gets a `$deletedEntity` entry, with `"reason": "deleted"` or `"changed"`. That counts a `$filter` that reaches other rows: `Kids/any()` stops matching when the last kid is deleted, and an entity that starts matching that way is in the delta. A change to a row that only appears in an `$expand` isn't a change of the entity. The link is for the `$filter` and `$search` it was given with: with others it's a 410 Gone.
+The delta has the entities added or changed that match the link's `$filter` and `$search`, with its `$select` and `$expand`. Each entity that matched before and is deleted, or no longer matches, gets a `$deletedEntity` entry, with `"reason": "deleted"` or `"changed"`. This includes a `$filter` on other rows: `Kids/any()` stops matching when the last kid is deleted, and an entity that starts matching that way is in the delta. A change to a row that only appears in an `$expand` isn't a change of the entity. The link is for the `$filter` and `$search` it was given with: with others it's a 410 Gone.
 
 Changes come from any write: a create, update or delete, a draft activated, or an operation's `config.json` rule.
 
@@ -253,7 +253,7 @@ Transformations are separated by `/` and run in order, before the other query op
   - `topsum(s,P)` and `bottomsum(s,P)`: the fewest of them, from the highest or the lowest, whose values add up to at least `s`.
   - `toppercent(p,P)` and `bottompercent(p,P)`: the same, up to `p` percent of the total, where `P` is a number. Decimals and integers are added up exactly, here and in `topsum` and `bottomsum`.
 - `groupby((A,B))`: one row per distinct combination of `A` and `B`, with an `aggregate(...)` after the properties to aggregate each group. Values are distinct as `eq` has them, here and in `countdistinct`: `0.3` and `0.30`, a Guid in either case, or `PT1H` and `PT60M` are one value, and a group shows the first spelling it met. Any other sequence after them runs on each group's rows, one group after the other: `groupby((Currency),topcount(1,TotalAmount))` gives the highest order of each currency, still entities. Rows the sequence makes, such as an aggregate's, get the group's values: `groupby((Currency),aggregate(TotalAmount with sum as Total)/filter(Total gt 10000))`.
-- Paths through single-valued navigations, to group or aggregate by a related entity's property, as UI5 groups by a text it reaches through a navigation: on order items, `groupby((PurchaseOrder/Status),aggregate(NetPrice with sum as Total))`. The response nests the path, `{"PurchaseOrder":{"Status":"Open"},"Total":"38.20"}`, and the other query options use it as it is: `$orderby=PurchaseOrder/Status`. A navigation that leads nowhere gives `null`.
+- Paths through single-valued navigations, to group or aggregate by a related entity's property, as UI5 groups by a text it reaches through a navigation: on order items, `groupby((PurchaseOrder/Status),aggregate(NetPrice with sum as Total))`. The response nests the path, `{"PurchaseOrder":{"Status":"Open"},"Total":"38.20"}`, and the other query options use it as it is: `$orderby=PurchaseOrder/Status`. A navigation to no entity gives `null`.
 - Paths through a collection navigation. Grouping by one copies each row for each entity the navigation leads to, and the other paths through it read that entity: on orders, `groupby((Items/Currency),aggregate(Items/NetPrice with sum as Total,$count as Count))` sums and counts the items of each currency. The response nests the path as a list, `{"Items":[{"Currency":"EUR"}],"Total":"7438.70","Count":"5"}`. Aggregating one without grouping by it takes the values of all the related entities: `aggregate(Items/NetPrice with sum as Total)` sums the items of all the orders.
 - `groupby((A,B),filter(...))`: the rows of each group that pass the filter, in which `$these/aggregate(...)` is an aggregate over the group's rows (in any filter of a groupby's sequence). That's how UI5 filters groups on their totals (`$$filterOnAggregate`): `groupby((Country),filter($these/aggregate(Amount) gt 1000))/groupby((Country),aggregate(Amount))` gives the countries whose amounts add up to more than 1000. `$these/aggregate` takes a custom aggregate (`Amount`), `Amount with sum` (or any other method), or `$count`.
 - `aggregate(...)`: one row for all of them, with `P with sum as Alias`, `min`, `max`, `average` and `countdistinct`, and `$count as Alias`. Nulls are left out.
@@ -314,7 +314,7 @@ The order is the whole hierarchy's, so a row keeps its place when its parent isn
 Parents come from the whole hierarchy (`$root/Genres`), and the properties are filled in relative to the answer: `DistanceFromRoot` is the depth from the real root.
 
 - A node whose parent isn't among the rows is a root.
-- Parents that go round in a cycle, as generated rows can have them, are broken at the first node in the rows' order, so every node shows once.
+- A cycle of parents, which generated rows can have, is cut at the first node in the rows' order, so every node shows once.
 - Hierarchy nodes other than an entity set (`$root/Genres`) are a `501`.
 
 ## Drafts
@@ -339,7 +339,7 @@ Creating and editing work the way Fiori Elements drives them, with the actions t
 | `DELETE` on a draft root                           | Discards the draft.                                                                                                                                                                                                                                                                                                                                    |
 | `DELETE` on an active root                         | Deletes it, with its draft and compositions.                                                                                                                                                                                                                                                                                                           |
 
-A link changes what a `PATCH` does, so it meets the same rules: `$ref`, `$links` or a bind that changes an active entity is a `400`, and a draft child stays in the draft it was created in. A link held elsewhere leaves the entity as it is: a row outside the draft, or a draft, can point at an active entity, by a foreign key of its own or through a many-to-many link.
+A link changes what a `PATCH` does, so it follows the same rules: `$ref`, `$links` or a bind that changes an active entity is a `400`, and a draft child stays in the draft it was created in. A link held elsewhere leaves the entity as it is: a row outside the draft, or a draft, can point at an active entity, by a foreign key of its own or through a many-to-many link.
 
 Active entities change only through a draft: a `PATCH` on one, a `POST` under one, or a `DELETE` of an active child is a `400`.
 
@@ -370,7 +370,7 @@ A `$search`, `$apply` or `$expand` nested thousands of levels deep, which only a
 
 ## Keys in URLs
 
-A string key may hold any character, a URL's own included, percent-encoded as any value in a URL is: `Docs('SO%2F2025%2F1')` is the document `SO/2025/1`. The URIs the server writes, `Location`, V2's `__metadata.uri` and V4's `@odata.id`, encode them the same way, so they lead back to the entity.
+A string key may hold any character, a URL's own included, percent-encoded as any value in a URL is: `Docs('SO%2F2025%2F1')` is the document `SO/2025/1`. The URIs the server writes, `Location`, V2's `__metadata.uri` and V4's `@odata.id`, encode them the same way, so they address the same entity.
 
 A key compares by value. `Decs(1.5)` finds `1.50`, either case of a GUID finds the entity, and neither is a new key. A time is as exact as its `Precision`: without one, `2025-01-01T10:00:00.123Z` reads back as `2025-01-01T10:00:00Z` and that finds it, so two keys in the same second are the same key. A time key of a V2 document without a `Precision` counts to the millisecond, as V2 writes it, and has `Precision="3"` in the generated V4 metadata, so a key reads the same on both.
 
@@ -380,7 +380,7 @@ A `POST` with `X-HTTP-Method: PUT`, `PATCH`, `MERGE` or `DELETE` is that method,
 
 ## `$batch`
 
-A body with no closing delimiter is a `400`, since what's after the last delimiter may be half a request: none of it runs. A changeset without one fails alone. A space in a request's URL is a `400` for that request, as it is outside a `$batch`: write it as `%20`. An `@odata.bind` may name an earlier request of the changeset by its Content-ID, `"Parent@odata.bind": "$1"`, as a URL can. A request can read `$metadata` from inside a `$batch`, unless an earlier request of its changeset has `metadata` as its Content-ID.
+A body with no closing delimiter is a `400`, since what's after the last delimiter may be half a request: none of it runs. A changeset without one fails, and only that changeset. A space in a request's URL is a `400` for that request, as it is outside a `$batch`: write it as `%20`. An `@odata.bind` may name an earlier request of the changeset by its Content-ID, `"Parent@odata.bind": "$1"`, as a URL can. A request can read `$metadata` from inside a `$batch`, unless an earlier request of its changeset has `metadata` as its Content-ID.
 
 ## Deep insert
 
@@ -445,7 +445,7 @@ An entity set has ETags when the metadata names the properties they're made of: 
 
 `off` still sends the ETags, so a client that reads them works as before. In code, it's `createApp`'s `etags` option.
 
-UI5 sends the ETag it read on its own, so a Fiori app needs nothing more. To try a `412` by hand, read an entity, change it from another client (`If-Match: *`), and then change it with the first ETag.
+UI5 sends the ETag it read on its own, so a Fiori app needs nothing more. To try a `412` manually, read an entity, change it from another client (`If-Match: *`), and then change it with the first ETag.
 
 ## Errors
 
@@ -542,7 +542,7 @@ scottketchum;1001;Trip in Beijing
 
 Creating one through the navigation puts it under that parent, at the parent's URL (`Location: .../People('russellwhyte')/Trips(1002)`). Deleting the parent deletes everything it contains. V2 has no containment, so these navigations aren't in the V2 service. Each one is logged as `navigation with an entity set of its own: ...`.
 
-A guess can be wrong, and then the navigation shows other entities' rows, which look just as real. `JOINS=strict` (`createApp`'s `joins` option) guesses none. Such a navigation gets a key of its own instead, which links nothing until a data file fills it, or is disabled as below when it can't have one.
+A guess can be wrong, and then the navigation shows other entities' rows, and nothing shows they're wrong. `JOINS=strict` (`createApp`'s `joins` option) guesses none. Such a navigation gets a key of its own instead, which links nothing until a data file fills it, or is disabled as below when it can't have one.
 
 A constraint on one side only, as CAP writes them, is not a guess: the other side takes it from its partner, in either mode.
 

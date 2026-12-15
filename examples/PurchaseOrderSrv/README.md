@@ -27,12 +27,12 @@ order's currency, and its material's unit and price; an order's total is the sum
 curl -X POST "http://localhost:3000/odata/v2/PurchaseOrderSrv/ApprovePurchaseOrder?PurchaseOrderId='4500000002'"
 ```
 
-Edit `config.json` while the server runs, and the generated rows follow. `--write-data` writes
+Edit `config.json` while the server runs, and the generated rows change with it. `--write-data` writes
 them to `data/`, to edit row by row.
 
 ## Annotations
 
-`annotations/PurchaseOrderSrv_VAN.xml` stands for the service's VAN annotation file: the list
+`annotations/PurchaseOrderSrv_VAN.xml` is an example of the service's VAN annotation file: the list
 report's columns and filters, the object page, and labels. The server serves it in `$metadata`,
 and at the catalog service's URL for an app with this backend in `ui5.yaml`:
 

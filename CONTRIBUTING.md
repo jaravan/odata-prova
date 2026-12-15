@@ -22,6 +22,7 @@ yarn typecheck
 yarn lint
 yarn format:check   # yarn format fixes it
 yarn test:coverage  # the tests, with a coverage report per file
+yarn test:postgres  # the persistence tests against PostgreSQL, in Docker
 ```
 
 CI runs these checks on every push and pull request. Its tests run as `yarn test:coverage`, which fails below 95% of lines, 85% of branches or 90% of functions.

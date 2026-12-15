@@ -135,7 +135,7 @@ The image contains no model. Mount one as `/models/<ServiceName>`, and the serve
 
 ## Keeping the data
 
-By default, every start begins fresh from your data files and mock rows, which is what CI wants. To keep what your app writes across restarts, give the server a SQLite file, or a PostgreSQL database that several replicas can share:
+By default, every start begins again from your data files and generated rows, which is what CI needs. To keep what your app writes across restarts, give the server a SQLite file, or a PostgreSQL database that several replicas can share:
 
 ```sh
 npx odata-prova ./MySrv --persist ./MySrv.db
