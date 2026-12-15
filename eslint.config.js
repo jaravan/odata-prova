@@ -30,7 +30,7 @@ export default defineConfig(
   // The metadata parser reads the raw XML, which is untyped (see Xml in metadata.ts): the
   // checks for values of type any don't apply there. The model it builds is typed.
   {
-    files: ["lib/metadata.ts"],
+    files: ["lib/metadata*.ts"],
     rules: {
       "@typescript-eslint/no-unsafe-argument": "off",
       "@typescript-eslint/no-unsafe-assignment": "off",
