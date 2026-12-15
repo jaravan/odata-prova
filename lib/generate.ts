@@ -590,6 +590,14 @@ interface How {
 const CRITICALITIES = [0, 0, 0, 1, 2, 3, 3, 3];
 const isCriticality = (name: string) => /criticality$/.test(name);
 
+// A fiscal year and period (lower case): FiscalYear, Gjahr; FiscalPeriod, Monat, Poper. They
+// follow the row's date, a calendar fiscal year: period 001 is January.
+const isFiscalYear = (name: string) => /(fiscal|^)year$|gjahr$/.test(name);
+const isFiscalPeriod = (name: string) =>
+  /fiscalperiod$|^period$|monat$|poper$/.test(name);
+const yearOf = (date: number) => new Date(date).getUTCFullYear();
+const monthOf = (date: number) => new Date(date).getUTCMonth() + 1;
+
 // The name or text of something: CompanyCodeName, CurrencyText, UnitTxt
 const TEXT_SUFFIX = /(name|text|txt|desc|descr|description)$/;
 
@@ -679,9 +687,26 @@ const STRING_RULES: [RegExp, (c: Ctx) => string, How, "code"?][] = [
     "code",
   ],
   [
-    /(fiscal|^)year$|gjahr/,
-    (c) => String(new Date(c.anchors.date()).getUTCFullYear()),
+    /(fiscal|^)year$|gjahr$/,
+    (c) => String(yearOf(c.anchors.date())),
     { how: "the year of the row's date" },
+  ],
+  [
+    /fiscalyearperiod$/,
+    (c) => {
+      const date = c.anchors.date();
+      return `${yearOf(date)}${pad(monthOf(date), 3)}`;
+    },
+    { how: "the year and month of the row's date" },
+  ],
+  [
+    /fiscalperiod$|^period$|monat$|poper$/,
+    (c) =>
+      pad(
+        monthOf(c.anchors.date()),
+        Math.min(Number(c.prop.maxLength) || 3, 3),
+      ),
+    { how: "the month of the row's date" },
   ],
   [
     /status/,
@@ -861,8 +886,10 @@ const INT_LIMITS: Record<string, [number, number]> = {
 };
 
 function integerValue(c: Ctx, type: string): number {
-  if (isCriticality(c.prop.name.toLowerCase()))
-    return pick(c.rng, CRITICALITIES);
+  const name = c.prop.name.toLowerCase();
+  if (isCriticality(name)) return pick(c.rng, CRITICALITIES);
+  if (isFiscalYear(name)) return yearOf(c.anchors.date());
+  if (isFiscalPeriod(name)) return monthOf(c.anchors.date());
   let [min, max] = numberRange(c.prop.name.toLowerCase());
   const limits = INT_LIMITS[type];
   if (limits) [min, max] = [Math.max(min, limits[0]), Math.min(max, limits[1])];
@@ -1858,9 +1885,10 @@ function elementSource(
     case "Edm.Int16":
     case "Edm.Int32":
     case "Edm.Int64":
-      return isCriticality(lower)
-        ? { how: "a criticality, 0 to 3" }
-        : { how: "a number" };
+      if (isCriticality(lower)) return { how: "a criticality, 0 to 3" };
+      if (isFiscalYear(lower)) return { how: "the year of the row's date" };
+      if (isFiscalPeriod(lower)) return { how: "the month of the row's date" };
+      return { how: "a number" };
     case "Edm.Boolean":
       return isRareFlag(lower)
         ? { how: "true on about 1 row in 10" }

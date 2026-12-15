@@ -13,7 +13,7 @@ The generated rows:
   - A status and its text agree: `O` and `Open`, `X` and `Cancelled`. A code's text, its `…Name` or `…Text`, is the same in every row with that code: `CompanyCode` 1010 has one `CompanyCodeName`.
   - Its material and unit come from one product, and a counted unit has a whole quantity: `5.000 PC`, but `41.650 L`. A price suits the product.
   - An amount has its currency's decimals, as SAP's table `TCURX` has them: `25487.00 JPY`, `25.487 KWD` (in a property whose `Scale` holds three), and two for the rest. Its currency is the property the metadata gives it, or the row's only currency when the amount is named like one (`NetPrice`, `TotalAmount`).
-  - Its dates are in order: created or ordered first, then changed, shipped or due. An open validity ends on `9999-12-31`. Later rows have later dates, as document numbers do. Dates fall in last year, and a number named like a year (`FiscalYear`) is last year or one of the three before.
+  - Its dates are in order: created or ordered first, then changed, shipped or due. An open validity ends on `9999-12-31`. Later rows have later dates, as document numbers do. Dates fall in last year, and a number named like a year (`ModelYear`) is last year or one of the three before. A fiscal year and period are the year and month of the row's date: `2025` and `003` for a posting in March.
 - **Agree with their header:** an order's items have its currency, company code and plant, and its total is the sum of theirs, when it's clear which properties those are. Every order has 1 to 5 items, numbered as SAP numbers them: `00010`, `00020`.
 - **Link up:** foreign keys point at real rows, so navigation and `$expand` work.
 

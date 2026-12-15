@@ -902,15 +902,39 @@ describe("mock data: SAP's texts, flags and criticalities", () => {
 
   it("gives a year the dates' year or one of the three before", () => {
     const { rows } = docs(`
-        <Property Name="FiscalYear" Type="Edm.Int16"/>
         <Property Name="ModelYear" Type="Edm.Int32"/>`);
     const last = new Date().getUTCFullYear() - 1;
     for (const r of rows)
-      for (const p of ["FiscalYear", "ModelYear"])
-        assert.ok(
-          (r[p] as number) >= last - 3 && (r[p] as number) <= last,
-          `${p}: ${r[p]}`,
-        );
+      assert.ok(
+        (r.ModelYear as number) >= last - 3 && (r.ModelYear as number) <= last,
+        `ModelYear: ${r.ModelYear}`,
+      );
+  });
+
+  it("gives a fiscal year and period the year and month of the row's date", () => {
+    const { rows, how } = docs(`
+        <Property Name="PostingDate" Type="Edm.Date"/>
+        <Property Name="FiscalYear" Type="Edm.Int16"/>
+        <Property Name="FiscalPeriod" Type="Edm.String" MaxLength="3"/>
+        <Property Name="Monat" Type="Edm.String" MaxLength="2"/>
+        <Property Name="Poper" Type="Edm.Byte"/>
+        <Property Name="FiscalYearPeriod" Type="Edm.String" MaxLength="7"/>`);
+    for (const r of rows) {
+      const [year, month] = (r.PostingDate as string).split("-");
+      assert.equal(r.FiscalYear, Number(year));
+      assert.equal(r.FiscalPeriod, `0${month}`);
+      assert.equal(r.Monat, month);
+      assert.equal(r.Poper, Number(month));
+      assert.equal(r.FiscalYearPeriod, `${year}0${month}`);
+    }
+    assert.ok(new Set(rows.map((r) => r.FiscalPeriod)).size > 1);
+    assert.equal(how("FiscalYear"), "the year of the row's date");
+    assert.equal(how("FiscalPeriod"), "the month of the row's date");
+    assert.equal(how("Poper"), "the month of the row's date");
+    assert.equal(
+      how("FiscalYearPeriod"),
+      "the year and month of the row's date",
+    );
   });
 });
 
