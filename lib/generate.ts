@@ -101,6 +101,7 @@ interface Anchors {
   date(): number;
   // The row's status of a name (OverallStatus, and its OverallStatusText): one per name
   status(name: string): Status;
+  documentType(): DocumentType;
 }
 
 // "props of set hold principalProps of principal" (see foreignKeys)
@@ -354,6 +355,37 @@ const STATUSES: Status[] = [
   { code: "C", text: "Completed" },
   { code: "X", text: "Cancelled" },
 ];
+// An accounting document's type, and what follows it in S/4HANA Best Practices: its number
+// range's first digits, the transaction that posts it, the reference document's type
+// (Awtyp) and the business transaction (Glvor). G/L postings and invoices most often.
+interface DocumentType {
+  code: string;
+  text: string;
+  range: string;
+  transaction: string;
+  reference: string;
+  business: string;
+}
+const DOCUMENT_TYPES: DocumentType[] = [
+  ["SA", "G/L Account Document", "01", "FB50", "BKPF", "RFBU"],
+  ["SA", "G/L Account Document", "01", "FB50", "BKPF", "RFBU"],
+  ["KR", "Vendor Invoice", "19", "FB60", "BKPF", "RFBU"],
+  ["KR", "Vendor Invoice", "19", "FB60", "BKPF", "RFBU"],
+  ["DR", "Customer Invoice", "18", "FB70", "BKPF", "RFBU"],
+  ["RE", "Invoice - Gross", "51", "MIRO", "RMRP", "RMRP"],
+  ["RV", "Billing Doc. Transfer", "90", "VF01", "VBRK", "SD00"],
+  ["WE", "Goods Receipt", "50", "MIGO", "MKPF", "RMWE"],
+].map(([code, text, range, transaction, reference, business]) => ({
+  code,
+  text,
+  range,
+  transaction,
+  reference,
+  business,
+}));
+// An accounting document's number (lower case): AccountingDocument, Belnr
+const isAccountingDocument = (name: string) =>
+  /^(accountingdocument|belnr)$/.test(name);
 const JOB_TITLES = [
   "Sales Manager",
   "Buyer",
@@ -432,6 +464,7 @@ function anchors(rng: Rng, index: number, count: number): Anchors {
   let person: Person | undefined;
   let emails = 0;
   let date: number | undefined;
+  let documentType: DocumentType | undefined;
   const statuses = new Map<string, Status>();
   const personOf = () =>
     (person ??= { first: pick(rng, FIRST_NAMES), last: pick(rng, LAST_NAMES) });
@@ -455,6 +488,7 @@ function anchors(rng: Rng, index: number, count: number): Anchors {
       if (!s) statuses.set(name, (s = pick(rng, STATUSES)));
       return s;
     },
+    documentType: () => (documentType ??= pick(rng, DOCUMENT_TYPES)),
   };
 }
 
@@ -685,6 +719,36 @@ const STRING_RULES: [RegExp, (c: Ctx) => string, How, "code"?][] = [
     (c) => c.anchors.location().companyCode,
     { how: "follows the row's place" },
     "code",
+  ],
+  [
+    // AccountingDocumentType SA, and its AccountingDocumentTypeName G/L Account Document
+    /^(accountingdocumenttype_?(name|text|txt|desc|descr|description)?|blart)$/,
+    (c) =>
+      TEXT_SUFFIX.test(c.prop.name.toLowerCase())
+        ? c.anchors.documentType().text
+        : c.anchors.documentType().code,
+    { how: "the row's document type" },
+  ],
+  [
+    /^(transactioncode|tcode)$/,
+    (c) => c.anchors.documentType().transaction,
+    { how: "follows the row's document type" },
+  ],
+  [
+    /^(referencedocumenttype|awtyp)$/,
+    (c) => c.anchors.documentType().reference,
+    { how: "follows the row's document type" },
+  ],
+  [
+    /^(businesstransactiontype|glvor)$/,
+    (c) => c.anchors.documentType().business,
+    { how: "follows the row's document type" },
+  ],
+  [
+    // Not a key: some document of the type's range
+    /^(accountingdocument|belnr)$/,
+    (c) => c.anchors.documentType().range + pad(1 + int(c.rng, 99999), 8),
+    { how: "a number in its document type's range" },
   ],
   [
     /(fiscal|^)year$|gjahr$/,
@@ -1204,6 +1268,14 @@ function countedPart(
   );
 }
 
+// An accounting document's number that counts up in its type's range, as SAP numbers them: a
+// vendor invoice 1900000001, a G/L posting 0100000001. Unique still, as the count is.
+const numberedByType = (prop: Property, rule: MockRule | undefined) =>
+  !rule &&
+  prop.type === "Edm.String" &&
+  isAccountingDocument(prop.name.toLowerCase()) &&
+  !(Number(prop.maxLength) < 10);
+
 // A key value that is unique by construction: seq counts up per set (or per parent, when
 // the key also holds a foreign key).
 function keyValue(prop: Property, seq: number, rng: Rng): PrimitiveValue {
@@ -1281,6 +1353,10 @@ function generateData(
       (k) => !keyFks.some((fk) => fk.props.includes(k)),
     );
     const counted = countedPart(rules, set, free);
+    // A number in its type's range: the row keeps the type it was numbered by
+    const byType =
+      counted !== undefined &&
+      numberedByType(type.properties[counted], ruleFor(rules, set, counted));
     const seqs = new Map<string, number>();
     const seen = new Set<string>();
     const out: Row[] = [];
@@ -1331,7 +1407,7 @@ function generateData(
       seqs.set(parent, seq);
       // The other parts' values follow the row, as its other properties do (see below)
       const rowAnchors = anchors(rng, i + 1, count);
-      if (free.length > 1) anchorsOf.set(row, rowAnchors);
+      if (free.length > 1 || byType) anchorsOf.set(row, rowAnchors);
       for (const k of type.keys) {
         if (Object.hasOwn(row, k)) continue;
         const prop = type.properties[k];
@@ -1356,11 +1432,13 @@ function generateData(
           ? propToInternal(codes[i][0], prop)
           : rule?.value.kind === "count"
             ? ruleValue(keyCtx(prop, rng, seq), rule.value, seq)
-            : keyValue(
-                prop,
-                keyFks.length && isItemNumber(prop) ? seq * 10 : seq,
-                rng,
-              );
+            : byType
+              ? rowAnchors.documentType().range + pad(seq, 8)
+              : keyValue(
+                  prop,
+                  keyFks.length && isItemNumber(prop) ? seq * 10 : seq,
+                  rng,
+                );
       }
       const key = JSON.stringify(type.keys.map((k) => row[k]));
       // A key that couldn't be made (joined to a column its parent doesn't have): no row,
@@ -1776,11 +1854,13 @@ function sourceOf(
         how:
           prop.type === "Edm.Guid"
             ? "a GUID"
-            : underParent && isItemNumber(prop)
-              ? "a running number per parent, by 10"
-              : underParent
-                ? "a running number per parent"
-                : "a running number",
+            : numberedByType(prop, rule)
+              ? "a running number in its document type's range"
+              : underParent && isItemNumber(prop)
+                ? "a running number per parent, by 10"
+                : underParent
+                  ? "a running number per parent"
+                  : "a running number",
       };
     }
     // An item's currency, company code and plant are its header's; a header's total,

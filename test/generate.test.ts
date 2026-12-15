@@ -972,6 +972,59 @@ const keyed = (keys: string[], props: string, mock?: object) => {
   }
 };
 
+describe("mock data: document types", () => {
+  it("numbers a document, and picks its transaction, by its type", () => {
+    const { rows, how } = keyed(
+      ["AccountingDocument"],
+      `
+        <Property Name="AccountingDocument" Type="Edm.String" MaxLength="10" Nullable="false"/>
+        <Property Name="AccountingDocumentType" Type="Edm.String" MaxLength="2"/>
+        <Property Name="AccountingDocumentTypeName" Type="Edm.String" MaxLength="40"/>
+        <Property Name="TransactionCode" Type="Edm.String" MaxLength="20"/>
+        <Property Name="ReferenceDocumentType" Type="Edm.String" MaxLength="5"/>
+        <Property Name="BusinessTransactionType" Type="Edm.String" MaxLength="4"/>`,
+    );
+    const TYPES: Record<string, string[]> = {
+      SA: ["01", "G/L Account Document", "FB50", "BKPF", "RFBU"],
+      KR: ["19", "Vendor Invoice", "FB60", "BKPF", "RFBU"],
+      DR: ["18", "Customer Invoice", "FB70", "BKPF", "RFBU"],
+      RE: ["51", "Invoice - Gross", "MIRO", "RMRP", "RMRP"],
+      RV: ["90", "Billing Doc. Transfer", "VF01", "VBRK", "SD00"],
+      WE: ["50", "Goods Receipt", "MIGO", "MKPF", "RMWE"],
+    };
+    rows.forEach((r, i) => {
+      const [range, text, transaction, reference, business] =
+        TYPES[r.AccountingDocumentType as string];
+      assert.equal(
+        r.AccountingDocument,
+        range + String(i + 1).padStart(8, "0"),
+      );
+      assert.equal(r.AccountingDocumentTypeName, text);
+      assert.equal(r.TransactionCode, transaction);
+      assert.equal(r.ReferenceDocumentType, reference);
+      assert.equal(r.BusinessTransactionType, business);
+    });
+    assert.ok(new Set(rows.map((r) => r.AccountingDocumentType)).size > 2);
+    assert.equal(how("AccountingDocumentType"), "the row's document type");
+    assert.equal(how("TransactionCode"), "follows the row's document type");
+  });
+
+  it("gives a document number that isn't a key its type's range", () => {
+    const { rows, how } = keyed(
+      ["Id"],
+      `
+        <Property Name="Id" Type="Edm.Int32" Nullable="false"/>
+        <Property Name="Belnr" Type="Edm.String" MaxLength="10"/>
+        <Property Name="Blart" Type="Edm.String" MaxLength="2"/>`,
+    );
+    const ranges: Record<string, string> = { SA: "01", KR: "19", DR: "18" };
+    for (const r of rows)
+      if (ranges[r.Blart as string])
+        assert.ok((r.Belnr as string).startsWith(ranges[r.Blart as string]));
+    assert.equal(how("Belnr"), "a number in its document type's range");
+  });
+});
+
 describe("mock data: a key of several parts", () => {
   const last = String(new Date().getUTCFullYear() - 1);
   const JOURNAL_ENTRY = `
@@ -986,18 +1039,23 @@ describe("mock data: a key of several parts", () => {
       JOURNAL_ENTRY,
     );
     assert.equal(rows.length, 30);
+    // Counts up in its document type's range: 1900000001, 0100000002
     assert.deepEqual(
-      rows.map((r) => r.AccountingDocument),
-      rows.map((_, i) => String(i + 1).padStart(10, "0")),
+      rows.map((r) => (r.AccountingDocument as string).slice(2)),
+      rows.map((_, i) => String(i + 1).padStart(8, "0")),
     );
     for (const r of rows) {
+      assert.match(r.AccountingDocument as string, /^(01|18|19|50|51|90)/);
       assert.match(r.CompanyCode as string, /^\d{4}$/);
       assert.equal(r.FiscalYear, last);
     }
     // Several company codes, each with its currency, as a row's place has them
     assert.ok(new Set(rows.map((r) => r.CompanyCode)).size > 1);
     assert.ok(together(rows, "CompanyCode", "Currency") > 0.99);
-    assert.equal(how("AccountingDocument"), "a running number");
+    assert.equal(
+      how("AccountingDocument"),
+      "a running number in its document type's range",
+    );
     assert.equal(how("CompanyCode"), "follows the row's place");
     assert.equal(how("FiscalYear"), "the year of the row's date");
   });
@@ -1011,9 +1069,9 @@ describe("mock data: a key of several parts", () => {
         <Property Name="Belnr" Type="Edm.String" MaxLength="10" Nullable="false"/>
         <Property Name="Gjahr" Type="Edm.String" MaxLength="4" Nullable="false"/>`,
     );
-    assert.equal(rows[2].Belnr, "0000000003");
+    assert.match(rows[2].Belnr as string, /^\d\d00000003$/);
     assert.equal(rows[2].Gjahr, last);
-    assert.equal(how("Belnr"), "a running number");
+    assert.equal(how("Belnr"), "a running number in its document type's range");
   });
 
   it("counts up the last part when it knows none of them", () => {
@@ -1057,7 +1115,7 @@ describe("mock data: code lists", () => {
   const DOC = `
         <Property Name="Id" Type="Edm.Int32" Nullable="false"/>
         <Property Name="AccountingDocumentType" Type="Edm.String" MaxLength="2"/>
-        <Property Name="AccountingDocumentTypeName" Type="Edm.String" MaxLength="20"/>
+        <Property Name="AccountingDocumentTypeName" Type="Edm.String" MaxLength="40"/>
         <Property Name="AccountingDocumentType_Text" Type="Edm.String" MaxLength="40"/>
         <Property Name="Priority" Type="Edm.Byte"/>
         <Property Name="PriorityDescription" Type="Edm.String" MaxLength="40"/>
