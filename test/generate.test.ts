@@ -935,6 +935,73 @@ describe("mock data: SAP's texts, flags and criticalities", () => {
     }
   };
 
+  it("gives a data point drawn as progress or rating 0 to its target", () => {
+    const dataPoint = (
+      qualifier: string,
+      value: string,
+      visualization: string,
+      target = "",
+    ) => `
+        <Annotation Term="UI.DataPoint" Qualifier="${qualifier}">
+          <Record Type="UI.DataPointType">
+            <PropertyValue Property="Value" Path="${value}"/>
+            <PropertyValue Property="Visualization" EnumMember="UI.VisualizationType/${visualization}"/>
+            ${target && `<PropertyValue Property="TargetValue" ${target}/>`}
+          </Record>
+        </Annotation>`;
+    const { rows, how } = from(`<?xml version="1.0" encoding="utf-8"?>
+<edmx:Edmx Version="4.0" xmlns:edmx="http://docs.oasis-open.org/odata/ns/edmx">
+  <edmx:Reference Uri="https://sap.github.io/odata-vocabularies/vocabularies/UI.xml">
+    <edmx:Include Namespace="com.sap.vocabularies.UI.v1" Alias="UI"/>
+  </edmx:Reference>
+  <edmx:DataServices>
+    <Schema Namespace="Z" xmlns="http://docs.oasis-open.org/odata/ns/edm">
+      <EntityType Name="Doc">
+        <Key><PropertyRef Name="Id"/></Key>
+        <Property Name="Id" Type="Edm.Int32" Nullable="false"/>
+        <Property Name="Done" Type="Edm.Decimal" Precision="5" Scale="1"/>
+        <Property Name="Stars" Type="Edm.Decimal" Precision="3" Scale="1"/>
+        <Property Name="Score" Type="Edm.Int32"/>
+        <Property Name="Delivered" Type="Edm.Decimal" Precision="9" Scale="2"/>
+        <Property Name="Ordered" Type="Edm.Decimal" Precision="9" Scale="2"/>
+        ${dataPoint("Done", "Done", "Progress")}
+      </EntityType>
+      <EntityContainer Name="C"><EntitySet Name="Docs" EntityType="Z.Doc"/></EntityContainer>
+      <Annotations Target="Z.Doc">
+        ${dataPoint("Stars", "Stars", "Rating")}
+        ${dataPoint("Score", "Score", "Rating", 'Int="10"')}
+        ${dataPoint("Delivery", "Delivered", "Progress", 'Path="Ordered"')}
+      </Annotations>
+    </Schema>
+  </edmx:DataServices>
+</edmx:Edmx>`);
+    const of = (p: string) => rows.map((r) => Number(r[p]));
+    const within = (p: string, max: number) =>
+      assert.ok(
+        of(p).every((v) => v >= 0 && v <= max),
+        `${p}: ${of(p).join()}`,
+      );
+    within("Done", 100);
+    within("Stars", 5);
+    within("Score", 10);
+    // Ratings in steps of 0.5, or whole in a whole number, and mostly high
+    assert.ok(of("Stars").every((v) => Number.isInteger(v * 2)));
+    assert.ok(of("Stars").some((v) => !Number.isInteger(v)));
+    assert.ok(of("Score").every(Number.isInteger));
+    assert.ok(of("Done").filter((v) => v >= 40).length > 140);
+    // Out of the row's own target
+    for (const r of rows)
+      assert.ok(
+        Number(r.Delivered) <= Number(r.Ordered),
+        `${String(r.Delivered)} of ${String(r.Ordered)}`,
+      );
+    assert.ok(rows.some((r) => Number(r.Delivered) > 100));
+    assert.equal(how("Done"), "a progress, mostly 40 to 100 % of 100");
+    assert.equal(how("Stars"), "a rating, 0 to 5 in steps of 0.5");
+    assert.equal(how("Score"), "a rating, 0 to 10");
+    assert.equal(how("Delivered"), "a progress, mostly 40 to 100 % of Ordered");
+  });
+
   it("keeps a number within its Validation bounds", () => {
     const bounds = (min: string, max: string) =>
       [

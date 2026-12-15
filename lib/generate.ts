@@ -1060,7 +1060,7 @@ const isExchangeRate = (name: string) => /exchangerate|ukurs|kursf/.test(name);
 // A share of a whole, by its name: a percentage (DiscountPercent, Confidence, TaxRate), or a
 // fraction of 1 (Ratio, Factor). A rate is a percentage only with such a word: an
 // ExchangeRate or HourlyRate isn't one.
-type Share = "a percentage" | "a fraction";
+type Share = "a percentage" | "a fraction" | "a rating";
 function shareOf(name: string): Share | undefined {
   if (
     /percent|pct|confidence|probability|likelihood|progress|completion|utili[sz]ation|share|taxrate|discount/.test(
@@ -1083,6 +1083,17 @@ const saysPercent = (prop: Property) =>
 // What a number named so ranges over, and whether it's a share (see spread). A whole number
 // isn't a fraction of 1.
 function numberRange(prop: Property, whole = false): [number, number, Share?] {
+  // A data point is out of its target; one in a property is first made out of the default,
+  // then scaled to the row's (see toTarget)
+  if (prop.dataPoint) {
+    const rating = prop.dataPoint.visualization === "Rating";
+    const target = prop.dataPoint.target;
+    return [
+      0,
+      typeof target === "number" && target > 0 ? target : rating ? 5 : 100,
+      rating ? "a rating" : "a percentage",
+    ];
+  }
   if (saysPercent(prop)) return [0, 100, "a percentage"];
   const name = prop.name.toLowerCase();
   if (isExchangeRate(name)) return [0.5, 2];
@@ -1174,7 +1185,50 @@ function decimalValue(c: Ctx): string {
   // Pieces are counted: 5.000 PC, where litres are measured: 41.650 L
   if (!share && isQuantity(c) && c.anchors.product().integral)
     return (min + int(c.rng, Math.floor(max - min) + 1)).toFixed(scale);
+  if (share === "a rating")
+    return asNumber(c.prop, min + spread(c.rng) * (max - min)) as string;
   return (min + (share ? spread(c.rng) : c.rng()) * (max - min)).toFixed(scale);
+}
+
+// A number in the store's form of prop's type: a rating in steps of 0.5 (whole ones in a
+// whole number), a decimal with its Scale
+function asNumber(prop: Property, n: number): PrimitiveValue {
+  const x =
+    prop.dataPoint?.visualization === "Rating" ? Math.round(n * 2) / 2 : n;
+  switch (prop.type) {
+    case "Edm.Decimal":
+      return x.toFixed(decimalScale(prop));
+    case "Edm.Double":
+    case "Edm.Single":
+      return Number(x.toFixed(decimalScale(prop)));
+    case "Edm.Int64":
+      return String(Math.round(x));
+    default:
+      return Math.round(x);
+  }
+}
+
+// A data point out of a target its row holds, made out of its default (see numberRange):
+// scaled to the row's target. None that a mock rule sets.
+function toTarget(
+  type: EntityType,
+  rules: MockRules,
+  set: string,
+): { value: Property; target: Property; base: number }[] {
+  return Object.values(type.properties).flatMap((value) => {
+    const path = value.dataPoint?.target;
+    const target =
+      typeof path === "string" ? own(type.properties, path) : undefined;
+    if (!target || !isNumber(target) || !isNumber(value)) return [];
+    if (ruleFor(rules, set, value.name)) return [];
+    return [
+      {
+        value,
+        target,
+        base: value.dataPoint!.visualization === "Rating" ? 5 : 100,
+      },
+    ];
+  });
 }
 
 // The currencies whose amounts don't have two decimals
@@ -1664,6 +1718,7 @@ function generateData(
       );
       return [{ text, code, texts }];
     });
+    const targeted = toTarget(type, rules, set);
     all[set].forEach((row, i) => {
       const rowAnchors =
         anchorsOf.get(row) ?? anchors(rngs[set], i + 1, all[set].length);
@@ -1682,6 +1737,15 @@ function generateData(
       }
       for (const { text, flag } of flagTexts)
         row[text.name] = fit(row[flag.name] ? "Yes" : "No", text.maxLength);
+      for (const { value, target, base } of targeted) {
+        const [v, t] = [Number(row[value.name]), Number(row[target.name])];
+        if (
+          row[value.name] !== null &&
+          Number.isFinite(v) &&
+          Number.isFinite(t)
+        )
+          row[value.name] = asNumber(value, (v / base) * t);
+      }
       for (const { text, code, texts } of codeTexts) {
         const t = texts.get(String(row[code.name]));
         if (t !== undefined) row[text.name] = fit(t, text.maxLength);
@@ -1834,6 +1898,8 @@ function pairedCode(
 
 const NUMBER_TYPES = ["Edm.Decimal", "Edm.Double", "Edm.Single"];
 const isNumber = (p: Property) => NUMBER_TYPES.includes(p.type);
+// A whole number's type
+const isWhole = (p: Property) => /^Edm\.(S?Byte|Int(16|32|64))$/.test(p.type);
 
 // The one property of props that matches, or undefined when none or several do
 function only(
@@ -2229,6 +2295,7 @@ function sourceOf(
 // A decimal's how, when no rule decides it (see decimalValue)
 function decimalHow(prop: Property, measures: Measures): How {
   const lower = prop.name.toLowerCase();
+  if (prop.dataPoint) return dataPointHow(prop);
   if (saysPercent(prop)) return shareHow(prop)!;
   if (/price/.test(lower)) return { how: "the row's product's price" };
   if (isExchangeRate(lower)) return { how: "an exchange rate, 0.5 to 2" };
@@ -2249,6 +2316,26 @@ function withBounds(prop: Property, how: How): How {
   return bounds.length
     ? { ...how, how: `${how.how}, ${bounds.join(" and ")}` }
     : how;
+}
+
+// A data point's how: "a rating, 0 to 5 in steps of 0.5", "a progress, mostly 40 to 100 % of
+// Target"
+function dataPointHow(prop: Property): How {
+  const { visualization, target } = prop.dataPoint!;
+  const rating = visualization === "Rating";
+  const out =
+    typeof target === "string"
+      ? target
+      : typeof target === "number" && target > 0
+        ? String(target)
+        : rating
+          ? "5"
+          : "100";
+  return {
+    how: rating
+      ? `a rating, 0 to ${out}${isWhole(prop) ? "" : " in steps of 0.5"}`
+      : `a progress, mostly 40 to 100 % of ${out}`,
+  };
 }
 
 // A share's how (see spread)
@@ -2318,7 +2405,12 @@ function elementSource(
       if (isCriticality(lower)) return { how: "a criticality, 0 to 3" };
       if (isFiscalYear(lower)) return { how: "the year of the row's date" };
       if (isFiscalPeriod(lower)) return { how: "the month of the row's date" };
-      return withBounds(prop, shareHow(prop, true) ?? { how: "a number" });
+      return withBounds(
+        prop,
+        prop.dataPoint
+          ? dataPointHow(prop)
+          : (shareHow(prop, true) ?? { how: "a number" }),
+      );
     case "Edm.Boolean":
       return isRareFlag(lower)
         ? { how: "true on about 1 row in 10" }

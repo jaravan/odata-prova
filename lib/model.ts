@@ -149,6 +149,13 @@ export interface Property {
   // left out when Validation.Exclusive says so
   minimum?: Bound;
   maximum?: Bound;
+  // A UI.DataPoint of its type whose Value is this property, drawn as a progress bar or a
+  // rating (other visualizations are left out), out of its TargetValue: a number, or the
+  // property that holds it
+  dataPoint?: {
+    visualization: "Progress" | "Rating";
+    target?: number | string;
+  };
   // The sap: attributes of a V2 document, without the prefix (creatable, updatable, label, ...)
   sap: Record<string, string>;
   isCollection: boolean;

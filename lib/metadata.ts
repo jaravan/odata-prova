@@ -315,6 +315,7 @@ function parseMetadata(
   parseComputed(model, schemas, qualify);
   parseMeasures(model, schemas, qualify);
   parseValueHints(model, schemas, qualify);
+  parseDataPoints(model, schemas, qualify);
 
   parseOperations(model, schemas, isV4);
   flattenInheritance(model.complexTypes, "ComplexType");
@@ -638,6 +639,51 @@ function parseValueHints(model: Model, schemas: Xml[], qualify: Qualify): void {
           block.Annotation,
         );
     }
+  }
+}
+
+// A type's UI.DataPoints (any qualifier) drawn as a progress bar or a rating, inline or in an
+// <Annotations> block targeting the type, into p.dataPoint of the property their Value is.
+// The mock data generator reads them (see generate.ts).
+function parseDataPoints(model: Model, schemas: Xml[], qualify: Qualify): void {
+  const read = (t: EntityType | ComplexType | undefined, annotations: Xml) => {
+    if (!t) return;
+    for (const a of list(annotations)) {
+      if (qualify(a.Term) !== "com.sap.vocabularies.UI.v1.DataPoint") continue;
+      const fields = Object.fromEntries(
+        list(a.Record?.PropertyValue).map((v: Xml) => [v.Property, v]),
+      );
+      const p = own(t.properties, String(fields.Value?.Path));
+      const visualization = String(fields.Visualization?.EnumMember ?? "")
+        .split("/")
+        .at(-1);
+      if (!p || (visualization !== "Progress" && visualization !== "Rating"))
+        continue;
+      const target = fields.TargetValue;
+      const value = Number(
+        target?.Decimal ?? target?.Int ?? target?.Float ?? target?.Double,
+      );
+      p.dataPoint ??= {
+        visualization,
+        target:
+          typeof target?.Path === "string"
+            ? target.Path
+            : Number.isFinite(value)
+              ? value
+              : undefined,
+      };
+    }
+  };
+  const types = { ...model.entityTypes, ...model.complexTypes };
+  for (const schema of schemas) {
+    for (const t of [
+      ...(schema.EntityType || []),
+      ...(schema.ComplexType || []),
+    ])
+      read(types[`${schema.Namespace}.${t.Name}`], t.Annotation);
+    for (const block of list(schema.Annotations))
+      if (!String(block.Target).includes("/"))
+        read(own(types, qualify(String(block.Target))), block.Annotation);
   }
 }
 
