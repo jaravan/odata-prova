@@ -103,6 +103,8 @@ interface Anchors {
   status(name: string): Status;
   documentType(): DocumentType;
   posting(): Posting;
+  // The row's user of a name (CreatedByUser, and its CreatedByUserDescription): one per name
+  user(name: string): Person;
 }
 
 // "props of set hold principalProps of principal" (see foreignKeys)
@@ -487,6 +489,7 @@ function anchors(rng: Rng, index: number, count: number): Anchors {
   let documentType: DocumentType | undefined;
   let posting: Posting | undefined;
   const statuses = new Map<string, Status>();
+  const users = new Map<string, Person>();
   const personOf = () =>
     (person ??= { first: pick(rng, FIRST_NAMES), last: pick(rng, LAST_NAMES) });
   return {
@@ -510,6 +513,15 @@ function anchors(rng: Rng, index: number, count: number): Anchors {
       return s;
     },
     documentType: () => (documentType ??= pick(rng, DOCUMENT_TYPES)),
+    user: (name) => {
+      let u = users.get(name);
+      if (!u)
+        users.set(
+          name,
+          (u = { first: pick(rng, FIRST_NAMES), last: pick(rng, LAST_NAMES) }),
+        );
+      return u;
+    },
     posting: () => {
       if (posting) return posting;
       const side = int(rng, 2);
@@ -855,6 +867,28 @@ const STRING_RULES: [RegExp, (c: Ctx) => string, How, "code"?][] = [
     { how: "follows the row's person" },
   ],
   [
+    // A user's name next to its ID: CreatedByUserDescription, CreatedByName
+    /(user|userid|by|ernam|aenam|usnam)_?(fullname|name|text|txt|desc|descr|description)$/,
+    (c) => {
+      const { first, last } = c.anchors.user(
+        c.prop.name
+          .toLowerCase()
+          .replace(/_?(fullname|name|text|txt|desc|descr|description)$/, ""),
+      );
+      return `${first} ${last}`;
+    },
+    { how: "the name of the row's user" },
+  ],
+  [
+    // A user as SAP has one, not a person's name: CreatedByUser, LastChangedBy, Ernam
+    /(user|userid|by|ernam|aenam|usnam|uname)$/,
+    (c) => {
+      const { first, last } = c.anchors.user(c.prop.name.toLowerCase());
+      return `${first[0]}${last}`.toUpperCase().slice(0, 12);
+    },
+    { how: "a user ID, such as HSILVA" },
+  ],
+  [
     /(code|id|number|no|nr)$/,
     (c) => {
       const width = Math.min(Number(c.prop.maxLength) || 6, 10);
@@ -868,9 +902,9 @@ const STRING_RULES: [RegExp, (c: Ctx) => string, How, "code"?][] = [
     { how: "a job title" },
   ],
   [/contact|person/, fullName, { how: "follows the row's person" }],
-  // Someone else than the row's person: CreatedBy and ChangedBy are not its contact
+  // Someone else than the row's person: an employee is not its contact
   [
-    /employee|user|owner|manager|by$/,
+    /employee|user|owner|manager/,
     (c) => `${pick(c.rng, FIRST_NAMES)} ${pick(c.rng, LAST_NAMES)}`,
     { how: "a person's name" },
   ],

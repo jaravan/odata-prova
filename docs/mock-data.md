@@ -10,6 +10,7 @@ The generated rows:
 - **Agree within a row:**
   - A row's city, postal code, region, country, currency, language and company code belong together: Walldorf, 69190, Germany, EUR, 1010.
   - Its first and last name, contact name and email addresses belong to one person: Hugo Silva, `hugo.silva@example.com`. A plain `Name` is what its type says: a `City`'s is the row's city, a `Product`'s its product.
+  - A user is an ID as SAP has one, not a name: `CreatedByUser` `HSILVA`, with `Hugo Silva` in its `CreatedByUserDescription`. `CreatedBy`, `LastChangedBy` and `Ernam` too.
   - A status and its text agree: `O` and `Open`, `X` and `Cancelled`. A code's text, its `…Name` or `…Text`, is the same in every row with that code: `CompanyCode` 1010 has one `CompanyCodeName`.
   - An accounting document's type sets its number range, transaction and reference: a `KR` Vendor Invoice is `1900000001`, posted with `FB60`, and an `SA` G/L posting is `0100000002`, with `FB50`.
   - A posting key fits its line's debit or credit and account type: `40` debits a G/L account, `31` credits a supplier.

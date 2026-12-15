@@ -1066,6 +1066,39 @@ describe("mock data: debit and credit", () => {
   });
 });
 
+describe("mock data: users", () => {
+  it("gives a user an ID such as HSILVA, and its name the same person's", () => {
+    const { rows, how } = keyed(
+      ["Id"],
+      `
+        <Property Name="Id" Type="Edm.Int32" Nullable="false"/>
+        <Property Name="CreatedByUser" Type="Edm.String" MaxLength="12"/>
+        <Property Name="CreatedByUserDescription" Type="Edm.String" MaxLength="80"/>
+        <Property Name="LastChangedBy" Type="Edm.String" MaxLength="12"/>
+        <Property Name="LastChangedByName" Type="Edm.String" MaxLength="80"/>
+        <Property Name="Ernam" Type="Edm.String" MaxLength="12"/>
+        <Property Name="ContactName" Type="Edm.String" MaxLength="40"/>`,
+    );
+    const id = (name: string) => {
+      const [first, last] = name.split(" ");
+      return `${first[0]}${last}`.toUpperCase().slice(0, 12);
+    };
+    for (const r of rows) {
+      assert.match(r.CreatedByUser as string, /^[A-Z]{2,12}$/);
+      assert.match(r.Ernam as string, /^[A-Z]{2,12}$/);
+      assert.equal(r.CreatedByUser, id(r.CreatedByUserDescription as string));
+      assert.equal(r.LastChangedBy, id(r.LastChangedByName as string));
+    }
+    // A user isn't the row's contact, and its creator not always its last changer
+    assert.ok(
+      rows.some((r) => id(r.ContactName as string) !== r.CreatedByUser),
+    );
+    assert.ok(rows.some((r) => r.LastChangedBy !== r.CreatedByUser));
+    assert.equal(how("CreatedByUser"), "a user ID, such as HSILVA");
+    assert.match(how("LastChangedByName"), /^the name of the row's user/);
+  });
+});
+
 describe("mock data: a document's two currencies", () => {
   const amount = (name: string, currency: string) => `
         <Property Name="${name}" Type="Edm.Decimal" Precision="23" Scale="3">
