@@ -10,7 +10,7 @@ import {
   type TestServer,
 } from "./helpers.ts";
 import type { Property } from "../lib/model.ts";
-import { toWire } from "../lib/protocols/v4.ts";
+import { toWire } from "../lib/protocols/v4-payload.ts";
 
 const IEEE = {
   accept: "application/json;odata.metadata=minimal;IEEE754Compatible=true",
