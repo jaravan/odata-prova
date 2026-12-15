@@ -16,7 +16,8 @@ import type {
   Row,
 } from "./model.ts";
 import { HttpError, own } from "./query.ts";
-import { enumNamed, enumValue, isObject } from "./types.ts";
+import { isObject } from "./types.ts";
+import { enumNamed, enumValue } from "./types-enums.ts";
 import {
   FUNCTION_TYPES,
   ROUNDING,

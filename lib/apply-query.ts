@@ -1,7 +1,9 @@
 // Applies a request's query options to rows: $filter, $search, $count, $orderby, $skip and
 // $top, for a collection or an $expand node.
 
-import { compareValues, enumNumber, isObject, toComparable } from "./types.ts";
+import { isObject } from "./types.ts";
+import { compareValues, toComparable } from "./types-compare.ts";
+import { enumNumber } from "./types-enums.ts";
 import { ROW_READ, sortWork, spend } from "./work.ts";
 import { compileFilter } from "./filter.ts";
 import { COMPLEX, NAVIGATION, fieldAt, scopeOf } from "./filter-syntax.ts";

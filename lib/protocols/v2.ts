@@ -17,10 +17,10 @@ import {
   binaryBytes,
   inIntegerRange,
   toInternal,
-  toMillis,
   timeOfDayToV2,
   specialFloat,
 } from "../types.ts";
+import { toMillis } from "../types-compare.ts";
 import { expandLink } from "../paging.ts";
 import {
   HttpError,

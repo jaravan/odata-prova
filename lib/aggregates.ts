@@ -4,14 +4,13 @@
 
 import { HttpError, own } from "./query.ts";
 import {
-  compareValues,
   distinctKey,
   isIntegerType,
   isNumericType,
   decimalText,
-  enumNumber,
-  toComparable,
 } from "./types.ts";
+import { compareValues, toComparable } from "./types-compare.ts";
+import { enumNumber } from "./types-enums.ts";
 import type {
   Aggregate,
   EntityType,

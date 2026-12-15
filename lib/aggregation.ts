@@ -45,13 +45,12 @@ import { topLevels, relatives, traverse } from "./hierarchy.ts";
 import { applyCompute, typedExpression } from "./compute.ts";
 import {
   DECIMAL_DIGITS,
-  compareValues,
   decimalUnits,
   distinctKey,
-  enumNumber,
   isNumericType,
-  toComparable,
 } from "./types.ts";
+import { compareValues, toComparable } from "./types-compare.ts";
+import { enumNumber } from "./types-enums.ts";
 import { parseAggregates, IDENTIFIER } from "./apply-parse.ts";
 import {
   aggregated,

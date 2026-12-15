@@ -10,12 +10,11 @@ import {
   decimalUnits,
   inIntegerRange,
   isNumericType,
-  toComparable,
-  enumNumber,
   isObject,
-  toMillis,
   withPrecision,
 } from "./types.ts";
+import { toComparable, toMillis } from "./types-compare.ts";
+import { enumNumber } from "./types-enums.ts";
 import { spend } from "./work.ts";
 import {
   fieldAt,

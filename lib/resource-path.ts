@@ -1,7 +1,8 @@
 // A request's resource path, as dispatch reads it (see service.ts): its segments, and the
 // keys in them.
 
-import { enumNamed, enumValue, toInternal } from "./types.ts";
+import { toInternal } from "./types.ts";
+import { enumNamed, enumValue } from "./types-enums.ts";
 import type { LiteralSyntax } from "./filter-syntax.ts";
 import { HttpError, NAME, decodeUrl, own } from "./query.ts";
 import type {

@@ -1,4 +1,4 @@
-// Common Edm types
+// Common Edm types (enums in types-enums.ts, comparing values in types-compare.ts)
 
 // Property types are normalised to the OData V4 names when the metadata is parsed
 // (V2 Edm.DateTime -> Edm.DateTimeOffset, or Edm.Date when sap:display-format="Date";
@@ -17,36 +17,41 @@
 //   Date                          "YYYY-MM-DD"
 //   TimeOfDay                     "HH:MM:SS[.fff]"
 
-import type {
-  EnumType,
-  Model,
-  PrimitiveValue,
-  Property,
-  PropertyValue,
-} from "./model.ts";
+import type { PrimitiveValue, Property, PropertyValue } from "./model.ts";
 import { HttpError, own } from "./query.ts";
+import { enumValue } from "./types-enums.ts";
+import { toComparable } from "./types-compare.ts";
 
 const V2_DATE = /^\/Date\((-?\d+)([+-]\d{4})?\)\/$/;
+
 const V2_TIME = /^PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+(?:\.\d+)?)S)?$/i;
+
 const TIME_OF_DAY = /^(\d{2}):(\d{2})(?::(\d{2})(\.\d+)?)?$/;
+
 // ISO 8601, as OData writes it, plus what spreadsheets write: a space for the T, slashes in
 // the date. Anything else is refused rather than left to Date's parser, which reads it in the
 // server's timezone (07.03.2025 as July 3rd, a day earlier east of UTC).
 const ISO_DATE_TIME =
   /^(\d{4})[-/](\d{2})[-/](\d{2})(?:[T ](\d{2}):(\d{2})(?::(\d{2})(\.\d+)?)?(Z|[+-]\d{2}:\d{2})?)?$/i;
+
 const GUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 // A day-time duration (CSDL has no years or months), at least one part
 const DURATION =
   /^-?P(?=\d|T\d)(?:\d+D)?(?:T(?=\d)(?:\d+H)?(?:\d+M)?(?:\d+(?:\.\d+)?S)?)?$/;
+
 // base64, or base64url as V4's JSON format writes it
 const BASE64 = /^[A-Za-z0-9+/_-]*={0,2}$/;
+
 const INTEGER_RANGES: Record<string, [number, number]> = {
   "Edm.Byte": [0, 255],
   "Edm.SByte": [-128, 127],
   "Edm.Int16": [-32768, 32767],
   "Edm.Int32": [-2147483648, 2147483647],
 };
+
 const INT64_MIN = -(2n ** 63n);
+
 const INT64_MAX = 2n ** 63n - 1n;
 
 // Whether an integer is a value of an integer type
@@ -79,6 +84,7 @@ function isNumericType(type: string): boolean {
     type,
   );
 }
+
 function isIntegerType(type: string): boolean {
   return /^Edm\.(Int16|Int32|Byte|SByte)$/.test(type);
 }
@@ -88,11 +94,15 @@ function pad2(n: string | number): string {
 }
 
 const INT64 = /^[+-]?\d+$/;
+
 // The types whose "" is a value: no text, no bytes. For the others it's null, as spreadsheets
 // leave a number or a date blank.
 const KEEPS_EMPTY = ["Edm.String", "Edm.Binary"];
+
 const MAX_SINGLE = 3.4028235677973366e38;
+
 const DECIMAL = /^[+-]?(\d+(\.\d*)?|\.\d+)([eE][+-]?\d+)?$/;
+
 // Edm.Double and Edm.Single spell the special values as these strings in JSON
 const SPECIAL_FLOATS: Record<string, number> = {
   INF: Infinity,
@@ -451,60 +461,10 @@ function propToInternal(value: unknown, prop: Property): PropertyValue {
   return value.map((v) => elementToInternal(v, prop));
 }
 
-// The enum type a literal names, by its namespace or its schema's alias
-function enumNamed(model: Model, name: string): EnumType | undefined {
-  const dot = name.lastIndexOf(".");
-  const namespace = own(model.aliases, name.slice(0, Math.max(dot, 0)));
-  return own(
-    model.enumTypes,
-    namespace ? `${namespace}${name.slice(dot)}` : name,
-  );
-}
-
-// An enum's value as its member's name, given by name or by number; several, for flags
-function enumValue(value: unknown, type: EnumType): string {
-  if (!type.isFlags) {
-    const text = String(value).trim();
-    const member = type.members.find(
-      (m) => m.name === text || m.value === text,
-    );
-    if (!member) throw invalid(value, type.name);
-    return member.name;
-  }
-  // One spelling for one value, as it's compared, grouped and counted as text: the largest
-  // members that make it up, so R,W and RW are one where a member stands for both
-  const bits = enumNumber(value, type);
-  const members = type.members
-    .map((m) => ({ name: m.name, bits: BigInt(m.value) }))
-    .sort((a, b) => (a.bits < b.bits ? 1 : a.bits > b.bits ? -1 : 0));
-  if (bits === 0n) {
-    const none = members.find((m) => m.bits === 0n);
-    if (!none) throw invalid(value, type.name);
-    return none.name;
-  }
-  let left = bits;
-  const used = members.filter((m) => {
-    if (!m.bits || (bits & m.bits) !== m.bits || !(left & m.bits)) return false;
-    left &= ~m.bits;
-    return true;
-  });
-  if (left) throw invalid(value, type.name);
-  return used
-    .reverse()
-    .map((m) => m.name)
-    .join(",");
-}
-
-// An enum's value as a number, which is what orders and compares it: a member, several for a
-// flags type, or the number itself. A bigint: flags go up to 64 bits, past what | keeps of a
-// number, and past a double's digits.
-function enumNumber(value: unknown, type: EnumType): bigint {
-  return readOnce(type, String(value), (text) => readEnumNumber(text, type));
-}
-
 // A long value is a literal, compared with every row: it's read once. A filter's work counts
 // its length for each row, but reading it costs far more than that, a second or more.
 const LONG_VALUE = 256;
+
 const longValues = new WeakMap<object, Map<string, unknown>>();
 
 function readOnce<T>(
@@ -520,17 +480,6 @@ function readOnce<T>(
   if (known.size >= 8) known.clear();
   known.set(text, value);
   return value;
-}
-
-function readEnumNumber(value: string, type: EnumType): bigint {
-  return value.split(",").reduce((all, part) => {
-    const text = part.trim();
-    const member = type.members.find((m) => m.name === text);
-    // Twenty digits hold any 64 bits. More would be read again for every row.
-    if (!member && !/^-?\d{1,20}$/.test(text)) throw invalid(value, type.name);
-    const n = BigInt(member ? member.value : text);
-    return type.isFlags ? all | n : n;
-  }, 0n);
 }
 
 function elementToInternal(value: unknown, prop: Property): PropertyValue {
@@ -606,59 +555,6 @@ function toIsoDateTime(value: unknown, type: string): string {
     : text;
 }
 
-// Internal -> value comparable in $filter / $orderby (numbers for numeric types, ms for
-// timestamps; dates and times compare correctly as strings).
-// Other values are compared as they are.
-function toComparable(
-  value: unknown,
-  type: string | null | undefined,
-): PrimitiveValue | bigint {
-  if (value === null || value === undefined) return null;
-  // Every digit, which a double would round from 2^53 on. < and > compare a bigint with a
-  // number exactly, so a literal of another numeric type compares with it too.
-  if (type === "Edm.Int64") {
-    const n = readOnce(INT64, String(value), int64Order);
-    if (n !== undefined) return n;
-  }
-  if (type === "Edm.Decimal") return decimalOrder(value);
-  if (type && isNumericType(type)) return Number(value);
-  // Hex digits, in either case
-  if (type === "Edm.Guid") return String(value).toLowerCase();
-  if (type === "Edm.DateTimeOffset") return momentOrder(value);
-  if (type === "Edm.Date") return String(value).slice(0, 10);
-  // Zeros ending a fraction don't change a time
-  if (type === "Edm.TimeOfDay")
-    return String(value).replace(/\.(\d*?)0*$/, (_, digits: string) =>
-      digits ? `.${digits}` : "",
-    );
-  if (type === "Edm.Duration") return durationMillis(String(value));
-  if (type === "Edm.Binary") return binaryBytes(String(value));
-  return value as PrimitiveValue;
-}
-
-const int64Order = (text: string) =>
-  INT64.test(text) ? BigInt(text) : undefined;
-
-// A moment as a number to compare, in picoseconds so that every digit of a time counts, which
-// a double's wouldn't. What isn't a moment is NaN, as Date has it.
-function momentOrder(value: unknown): bigint | number {
-  const ms = new Date(value as string | number).getTime();
-  if (Number.isNaN(ms)) return NaN;
-  const finer = typeof value === "string" && value.match(/\.\d{3}(\d+)/);
-  const digits = finer ? finer[1].padEnd(9, "0").slice(0, 9) : "0";
-  return BigInt(ms) * 1000000000n + BigInt(digits);
-}
-
-// The order of two values toComparable gave, neither null. NaN isn't less or greater than
-// anything, and a sort that's told so of some values and not of others leaves the rest out of
-// order too, so it has a place of its own: after every number, as PostgreSQL has it.
-function compareValues(a: unknown, b: unknown): number {
-  if (Number.isNaN(a) || Number.isNaN(b))
-    return Number(Number.isNaN(a)) - Number(Number.isNaN(b));
-  const [x, y] = [a as number, b as number];
-  return x < y ? -1 : x > y ? 1 : 0;
-}
-
 // A day-time duration's length in ms, so that P1D sorts after PT1H; null when it isn't one
 function durationMillis(text: string): number | null {
   const m = text.match(
@@ -679,42 +575,33 @@ function timeOfDayToV2(value: string): string {
   return `PT${m[1]}H${m[2]}M${m[3] || "00"}${m[4] || ""}S`;
 }
 
-// Milliseconds since epoch for a DateTimeOffset or Date internal value.
-function toMillis(value: string | number | Date): number {
-  return new Date(
-    /^\d{4}-\d{2}-\d{2}$/.test(String(value)) ? `${value}T00:00:00Z` : value,
-  ).getTime();
-}
-
 export {
-  V2_TO_CANONICAL,
   CANONICAL_TO_V2,
-  toInternal,
-  INT64,
   DECIMAL_DIGITS,
-  decimalUnits,
-  decimalText,
-  joinText,
-  enumNamed,
-  isObject,
-  enumValue,
+  INT64,
   INTEGER_RANGES,
-  inIntegerRange,
   LongNumber,
+  V2_TO_CANONICAL,
+  binaryBytes,
+  decimalOrder,
+  decimalText,
+  decimalUnits,
+  distinctKey,
+  durationMillis,
+  floatJson,
+  inIntegerRange,
+  invalid,
+  isIntegerType,
+  isNumberText,
+  isNumericType,
+  isObject,
+  joinText,
   keepLongNumbers,
   keyText,
-  enumNumber,
-  isNumberText,
-  binaryBytes,
-  withPrecision,
   propToInternal,
-  toComparable,
-  compareValues,
-  toMillis,
-  timeOfDayToV2,
-  isNumericType,
-  isIntegerType,
+  readOnce,
   specialFloat,
-  distinctKey,
-  floatJson,
+  timeOfDayToV2,
+  toInternal,
+  withPrecision,
 };
