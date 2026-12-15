@@ -919,22 +919,71 @@ describe("mock data: SAP's texts, flags and criticalities", () => {
     assert.equal(how("ExchangeRate"), "an exchange rate, 0.5 to 2");
   });
 
+  // The rows of Docs in a document, and where each one's value comes from
+  const from = (xml: string) => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "mock-"));
+    fs.writeFileSync(path.join(dir, "metadata.xml"), xml);
+    try {
+      const { model, store } = load(dir, 200);
+      const rules = resolveMockRules(model, []);
+      return {
+        rows: store.rows("Docs"),
+        how: (p: string) => sourceOf(model, rules, "Docs", p).how,
+      };
+    } finally {
+      fs.rmSync(dir, { recursive: true });
+    }
+  };
+
+  it("knows a percentage by its unit, and gives a percentage's unit %", () => {
+    const { rows, how } = from(`<?xml version="1.0" encoding="utf-8"?>
+<edmx:Edmx Version="4.0" xmlns:edmx="http://docs.oasis-open.org/odata/ns/edmx">
+  <edmx:Reference Uri="https://oasis-tcs.github.io/odata-vocabularies/vocabularies/Org.OData.Measures.V1.xml">
+    <edmx:Include Namespace="Org.OData.Measures.V1" Alias="Measures"/>
+  </edmx:Reference>
+  <edmx:DataServices>
+    <Schema Namespace="Z" xmlns="http://docs.oasis-open.org/odata/ns/edm">
+      <EntityType Name="Doc">
+        <Key><PropertyRef Name="Id"/></Key>
+        <Property Name="Id" Type="Edm.Int32" Nullable="false"/>
+        <Property Name="Level" Type="Edm.Decimal" Precision="5" Scale="2">
+          <Annotation Term="Measures.Unit" String="%"/>
+        </Property>
+        <Property Name="Utilization" Type="Edm.Decimal" Precision="5" Scale="1">
+          <Annotation Term="Measures.Unit" Path="UtilizationUnit"/>
+        </Property>
+        <Property Name="UtilizationUnit" Type="Edm.String" MaxLength="3"/>
+        <Property Name="Weight" Type="Edm.Decimal" Precision="13" Scale="3">
+          <Annotation Term="Measures.Unit" Path="WeightUnit"/>
+        </Property>
+        <Property Name="WeightUnit" Type="Edm.String" MaxLength="3"/>
+      </EntityType>
+      <EntityContainer Name="C"><EntitySet Name="Docs" EntityType="Z.Doc"/></EntityContainer>
+    </Schema>
+  </edmx:DataServices>
+</edmx:Edmx>`);
+    for (const p of ["Level", "Utilization"]) {
+      const values = rows.map((r) => Number(r[p]));
+      assert.ok(
+        values.every((v) => v >= 0 && v <= 100),
+        p,
+      );
+      // Not counted in whole pieces, as a quantity of PC would be
+      assert.ok(
+        values.some((v) => !Number.isInteger(v)),
+        p,
+      );
+      assert.equal(how(p), "a percentage, mostly 40 to 100", p);
+    }
+    for (const r of rows) {
+      assert.equal(r.UtilizationUnit, "%");
+      assert.notEqual(r.WeightUnit, "%");
+    }
+    assert.equal(how("UtilizationUnit"), "%, a percentage's unit");
+    assert.equal(how("WeightUnit"), "follows the row's product");
+  });
+
   it("knows a percentage by its label, V2's or V4's, whatever its name", () => {
-    // The rows of Docs in a document, and where each one's value comes from
-    const from = (xml: string) => {
-      const dir = fs.mkdtempSync(path.join(os.tmpdir(), "mock-"));
-      fs.writeFileSync(path.join(dir, "metadata.xml"), xml);
-      try {
-        const { model, store } = load(dir, 200);
-        const rules = resolveMockRules(model, []);
-        return {
-          rows: store.rows("Docs"),
-          how: (p: string) => sourceOf(model, rules, "Docs", p).how,
-        };
-      } finally {
-        fs.rmSync(dir, { recursive: true });
-      }
-    };
     const v4 = from(`<?xml version="1.0" encoding="utf-8"?>
 <edmx:Edmx Version="4.0" xmlns:edmx="http://docs.oasis-open.org/odata/ns/edmx">
   <edmx:Reference Uri="https://sap.github.io/odata-vocabularies/vocabularies/Common.xml">

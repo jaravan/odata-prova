@@ -151,7 +151,8 @@ export interface Property {
   computed?: boolean;
   // The property of the same type that holds this amount's currency, or this quantity's
   // unit: Measures.ISOCurrency or Measures.Unit with a Path, or V2's sap:unit
-  measure?: { currency?: string; unit?: string };
+  // unitValue: Measures.Unit with a String, a unit fixed for every row (%)
+  measure?: { currency?: string; unit?: string; unitValue?: string };
   // ConcurrencyMode="Fixed" (V2): part of the entity's ETag (see etag.ts)
   concurrency?: boolean;
   // A collection-valued property, which V2 has no place for

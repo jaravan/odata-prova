@@ -547,6 +547,14 @@ function parseMeasures(model: Model, schemas: Xml[], qualify: Qualify): void {
       // A Path, as an attribute or an element; a String (a fixed currency) names no property
       if (p && kind && !a.Qualifier && typeof a.Path === "string")
         (p.measure ??= {})[kind] = a.Path;
+      // A fixed unit, the same in every row: a percentage's %
+      else if (
+        p &&
+        kind === "unit" &&
+        !a.Qualifier &&
+        typeof a.String === "string"
+      )
+        (p.measure ??= {}).unitValue = a.String;
     }
   };
   const types = { ...model.entityTypes, ...model.complexTypes };
@@ -572,7 +580,7 @@ function parseMeasures(model: Model, schemas: Xml[], qualify: Qualify): void {
   for (const t of Object.values(types))
     for (const p of Object.values(t.properties)) {
       const target = p.sap.unit && t.properties[p.sap.unit];
-      if (!target || p.measure) continue;
+      if (!target || p.measure?.currency || p.measure?.unit) continue;
       const currency =
         target.sap.semantics === "currency-code" ||
         (target.sap.semantics !== "unit-of-measure" &&

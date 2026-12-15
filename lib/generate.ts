@@ -57,6 +57,8 @@ interface Measures {
   currencies: Set<string>;
   units: Set<string>;
   quantities: Set<string>;
+  // The units of quantities that are percentages: they hold %
+  percentUnits: Set<string>;
 }
 
 // A place, and what goes with it. postal is the place's format: # is a random digit, @ a
@@ -463,12 +465,19 @@ const measuresOfType = new WeakMap<Record<string, Property>, Measures>();
 function measuresOf(properties: Record<string, Property>): Measures {
   let m = measuresOfType.get(properties);
   if (m) return m;
-  m = { currencies: new Set(), units: new Set(), quantities: new Set() };
+  m = {
+    currencies: new Set(),
+    units: new Set(),
+    quantities: new Set(),
+    percentUnits: new Set(),
+  };
   for (const p of Object.values(properties)) {
     if (p.measure?.currency) m.currencies.add(p.measure.currency);
     if (p.measure?.unit) {
       m.units.add(p.measure.unit);
       m.quantities.add(p.name);
+      if (isNumber(p) && numberRange(p)[2] === "a percentage")
+        m.percentUnits.add(p.measure.unit);
     }
     if (p.sap.semantics === "currency-code") m.currencies.add(p.name);
     if (p.sap.semantics === "unit-of-measure") m.units.add(p.name);
@@ -1029,6 +1038,8 @@ function stringValue(c: Ctx): string {
   // What the metadata says comes before what the name suggests
   if (c.measures.currencies.has(c.prop.name))
     return fit(c.anchors.location().currency, c.prop.maxLength);
+  if (c.measures.percentUnits.has(c.prop.name))
+    return fit("%", c.prop.maxLength);
   if (c.measures.units.has(c.prop.name))
     return fit(c.anchors.product().unit, c.prop.maxLength);
   if (isTextFlag(c.prop)) return c.rng() < 0.1 ? "X" : "";
@@ -1061,15 +1072,18 @@ function shareOf(name: string): Share | undefined {
   return undefined;
 }
 
-// A label that says percent: "Confidence Level [%]", "Discount in Percent", "Rabatt Prozent".
-// It says more than the name, so it comes first. V2's sap:label, or V4's Common.Label.
-const percentLabel = (prop: Property) =>
-  /%|percent|prozent/i.test(prop.label ?? prop.commonLabel ?? "");
+// What the metadata says is a percentage: a label that says percent ("Confidence Level [%]",
+// "Discount in Percent", "Rabatt Prozent"; V2's sap:label or V4's Common.Label), or a fixed
+// unit of percent (Measures.Unit "%", or SAP's P1 or PCT). It says more than the name, so it
+// comes first.
+const saysPercent = (prop: Property) =>
+  /%|percent|prozent/i.test(prop.label ?? prop.commonLabel ?? "") ||
+  /^(%|p1|pct)$/i.test(prop.measure?.unitValue ?? "");
 
 // What a number named so ranges over, and whether it's a share (see spread). A whole number
 // isn't a fraction of 1.
 function numberRange(prop: Property, whole = false): [number, number, Share?] {
-  if (percentLabel(prop)) return [0, 100, "a percentage"];
+  if (saysPercent(prop)) return [0, 100, "a percentage"];
   const name = prop.name.toLowerCase();
   if (isExchangeRate(name)) return [0.5, 2];
   if (
@@ -1125,7 +1139,7 @@ function decimalValue(c: Ctx): string {
   const scale = decimalScale(c.prop);
   // A price is the row's product's: a bolt costs cents, a pump thousands
   const [low, high, share]: [number, number, Share?] =
-    /price/i.test(c.prop.name) && !percentLabel(c.prop)
+    /price/i.test(c.prop.name) && !saysPercent(c.prop)
       ? c.anchors.product().price
       : numberRange(c.prop);
   let [min, max] = [low, high];
@@ -1135,7 +1149,7 @@ function decimalValue(c: Ctx): string {
     min = Math.min(min, max);
   }
   // Pieces are counted: 5.000 PC, where litres are measured: 41.650 L
-  if (isQuantity(c) && c.anchors.product().integral)
+  if (!share && isQuantity(c) && c.anchors.product().integral)
     return (min + int(c.rng, Math.floor(max - min) + 1)).toFixed(scale);
   return (min + (share ? spread(c.rng) : c.rng()) * (max - min)).toFixed(scale);
 }
@@ -2211,6 +2225,8 @@ function elementSource(
   const measures = measuresOf(props);
   if (measures.currencies.has(prop.name))
     return { how: "follows the row's place", from: "metadata" };
+  if (measures.percentUnits.has(prop.name))
+    return { how: "%, a percentage's unit", from: "metadata" };
   if (measures.units.has(prop.name))
     return { how: "follows the row's product", from: "metadata" };
   const lower = prop.name.toLowerCase();
@@ -2245,9 +2261,10 @@ function elementSource(
     case "Edm.Decimal":
     case "Edm.Double":
     case "Edm.Single":
-      if (percentLabel(prop)) return shareHow(prop)!;
+      if (saysPercent(prop)) return shareHow(prop)!;
       if (/price/.test(lower)) return { how: "the row's product's price" };
       if (isExchangeRate(lower)) return { how: "an exchange rate, 0.5 to 2" };
+      if (shareHow(prop)) return shareHow(prop)!;
       if (
         measures.quantities.has(prop.name) ||
         /quantity|qty|menge/.test(lower)
