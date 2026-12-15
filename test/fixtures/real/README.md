@@ -1,8 +1,8 @@
 # Real-world metadata
 
 Unmodified `$metadata` documents of public sample services, used to check that the server
-loads services it was not written for (see `test/real-metadata.test.js`), and generates valid
-mock data for them (`test/generate.test.js`).
+loads services it was not written for (see `test/real-metadata.test.ts`), and generates valid
+mock data for them (`test/generate.test.ts`).
 
 | Folder        | Source                                                             |
 | ------------- | ------------------------------------------------------------------ |
