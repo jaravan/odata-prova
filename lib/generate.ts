@@ -675,6 +675,14 @@ const isFiscalPeriod = (name: string) =>
 const yearOf = (date: number) => new Date(date).getUTCFullYear();
 const monthOf = (date: number) => new Date(date).getUTCMonth() + 1;
 
+// An org unit's name, by the names of its code (a regex's alternatives)
+const ORG_UNITS: Record<string, string> = {
+  "companycode|bukrs": "Company Code",
+  "plant|werks": "Plant",
+  "salesorganization|vkorg": "Sales Organization",
+  "purchasingorganization|ekorg": "Purchasing Organization",
+};
+
 // The name or text of something: CompanyCodeName, CurrencyText, UnitTxt
 const TEXT_SUFFIX = /(name|text|txt|desc|descr|description)$/;
 
@@ -770,6 +778,18 @@ const STRING_RULES: [RegExp, (c: Ctx) => string, How, "code"?][] = [
     (c) => c.anchors.location().companyCode,
     { how: "the row's company code" },
     "code",
+  ],
+  [
+    // Their names, as Best Practices has them: Company Code 1010, Plant 1010
+    /(companycode|bukrs|plant|werks|salesorganization|vkorg|purchasingorganization|ekorg)_?(name|text|txt|desc|descr|description)$/,
+    (c) => {
+      const name = c.prop.name.toLowerCase();
+      const unit = Object.entries(ORG_UNITS).find(([re]) =>
+        new RegExp(`(${re})_?[a-z]*$`).test(name),
+      )![1];
+      return `${unit} ${c.anchors.location().companyCode}`;
+    },
+    { how: "its unit and the row's company code, such as Plant 1010" },
   ],
   [
     // AccountingDocumentType SA, and its AccountingDocumentTypeName G/L Account Document

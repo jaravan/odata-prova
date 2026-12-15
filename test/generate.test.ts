@@ -768,8 +768,7 @@ describe("mock data: SAP's texts, flags and criticalities", () => {
         <Property Name="BaseUnit" Type="Edm.String" MaxLength="3"/>
         <Property Name="BaseUnitText" Type="Edm.String" MaxLength="40"/>`);
     for (const r of rows) {
-      assert.notEqual(r.CompanyCodeName, r.CompanyCode);
-      assert.match(r.CompanyCodeName as string, /[a-z]/);
+      assert.equal(r.CompanyCodeName, `Company Code ${String(r.CompanyCode)}`);
       assert.match(r.CurrencyName as string, /^Currency \d+$/);
       assert.match(r.BaseUnitText as string, /^[A-Z][a-z]+( [a-z]+)+$/);
     }
@@ -781,9 +780,9 @@ describe("mock data: SAP's texts, flags and criticalities", () => {
         nameOf.set(r.CompanyCode, r.CompanyCodeName);
       assert.equal(r.CompanyCodeName, nameOf.get(r.CompanyCode));
     }
-    assert.equal(
+    assert.match(
       how("CompanyCodeName"),
-      "a company's name, the same for the same CompanyCode",
+      /^its unit and the row's company code, such as Plant 1010/,
     );
     assert.equal(
       how("CurrencyName"),
@@ -795,17 +794,23 @@ describe("mock data: SAP's texts, flags and criticalities", () => {
     );
   });
 
-  it("gives a plant and sales and purchasing organizations the company code", () => {
+  it("gives a plant and sales and purchasing organizations the company code, and names", () => {
     const { rows, how } = docs(`
         <Property Name="CompanyCode" Type="Edm.String" MaxLength="4"/>
         <Property Name="Plant" Type="Edm.String" MaxLength="4"/>
         <Property Name="SalesOrganization" Type="Edm.String" MaxLength="4"/>
         <Property Name="Ekorg" Type="Edm.String" MaxLength="4"/>
-        <Property Name="PlantName" Type="Edm.String" MaxLength="30"/>`);
-    for (const r of rows)
+        <Property Name="PlantName" Type="Edm.String" MaxLength="30"/>
+        <Property Name="SalesOrganizationText" Type="Edm.String" MaxLength="30"/>
+        <Property Name="EkorgTxt" Type="Edm.String" MaxLength="30"/>`);
+    for (const r of rows) {
       for (const p of ["Plant", "SalesOrganization", "Ekorg"])
         assert.equal(r[p], r.CompanyCode, p);
-    assert.ok(rows.some((r) => r.PlantName !== r.CompanyCode));
+      const code = String(r.CompanyCode);
+      assert.equal(r.PlantName, `Plant ${code}`);
+      assert.equal(r.SalesOrganizationText, `Sales Organization ${code}`);
+      assert.equal(r.EkorgTxt, `Purchasing Organization ${code}`);
+    }
     assert.equal(how("Plant"), "the row's company code");
   });
 
