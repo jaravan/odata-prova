@@ -45,7 +45,7 @@ npx odata-prova ./MySrv --port 3000 & npx odata-prova ./OtherSrv --port 3001
 ```sh
 # A pinned version, settings as variables
 docker run -p 3000:3000 -v "$PWD/MySrv:/models/MySrv:ro" \
-  -e MOCK_ROWS=50 -e PAGE_SIZE=100 ghcr.io/jaravan/odata-prova:0.21
+  -e MOCK_ROWS=50 -e PAGE_SIZE=100 ghcr.io/jaravan/odata-prova:1.2
 
 # Another port on your side
 docker run -p 4004:3000 -v "$PWD/MySrv:/models/MySrv:ro" ghcr.io/jaravan/odata-prova
@@ -79,7 +79,7 @@ docker run --rm --user "$(id -u):$(id -g)" -v "$PWD/MySrv:/models/MySrv" ghcr.io
 ```yaml
 services:
   odata:
-    image: ghcr.io/jaravan/odata-prova:0.21
+    image: ghcr.io/jaravan/odata-prova:1.2
     ports: ["3000:3000"]
     volumes: ["./MySrv:/models/MySrv:ro"]
     healthcheck:
@@ -96,7 +96,7 @@ A GitHub Actions job, before the app's tests:
 ```yaml
 steps:
   - uses: actions/checkout@v4
-  - run: docker run -d -p 3000:3000 -v "$PWD/MySrv:/models/MySrv:ro" ghcr.io/jaravan/odata-prova:0.21
+  - run: docker run -d -p 3000:3000 -v "$PWD/MySrv:/models/MySrv:ro" ghcr.io/jaravan/odata-prova:1.2
   - run: for i in $(seq 30); do curl -sf http://localhost:3000/healthz && break; sleep 1; done
   - run: npm test
 ```

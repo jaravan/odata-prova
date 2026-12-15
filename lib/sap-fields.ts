@@ -1,7 +1,8 @@
 // The built-in mock rules: SAP's standard field names, as RAP and CDS APIs spell them
 // (PurchaseOrder) and as classic Gateway services do, by their DDIC names (Ebeln), with
-// numbers in SAP's standard ranges (S/4HANA Best Practices). Same format as config.json's
-// "mock" (see config.ts): any entry can be copied there and changed.
+// numbers in SAP's standard ranges, and its standard values and codes (S/4HANA Best
+// Practices). Same format as config.json's "mock" (see config.ts): any entry can be copied
+// there and changed.
 //
 // They come last: config.json and what it extends win. A built-in rule that doesn't fit a
 // property is skipped, and a running number is only for a number, or a text of at most 12
