@@ -5,14 +5,13 @@
 //   data/<Namespace>-<EntityType>.csv | .json
 
 // CSV is semicolon or comma separated with a header row;
-// JSON is an array of objects.
+// JSON is an array of objects (see store-files.ts, which reads them).
 // Values are converted to the property's Edm type on load, so dates may be written as ISO
 // strings.
 // An entity set without a seed file starts empty, or with generated rows (see generate.ts).
 
 // One store per model is saved, shared by every protocol that serves it.
 
-import fs from "node:fs";
 import path from "node:path";
 import { createHash } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
@@ -31,142 +30,14 @@ import { generateData, generateLinks } from "./generate.ts";
 import { foreignKeys } from "./mock-keys.ts";
 import type { MockRules } from "./mock-rules.ts";
 import { asActive } from "./draft.ts";
-
-// Quoting follows RFC 4180, as spreadsheets write it: a field in double quotes can hold the
-// separator, line breaks and "" for a quote. Unquoted fields are trimmed, blank lines skipped.
-function parseCsv(text: string): Record<string, string | null>[] {
-  text = text.replace(/^\uFEFF/, ""); // Excel starts a UTF-8 CSV with a byte order mark
-  const sep = /^[^\r\n]*;/.test(text) ? ";" : ",";
-  const records: string[][] = [];
-  let fields: string[] = [],
-    i = 0,
-    line = 1;
-  for (;;) {
-    let value: string;
-    while (text[i] === " " || text[i] === "\t") i++;
-    if (text[i] === '"') {
-      const start = line;
-      value = "";
-      for (i++; ; i++) {
-        if (i >= text.length)
-          throw new Error(`line ${start}: quoted field is never closed`);
-        if (text[i] === '"') {
-          if (text[i + 1] !== '"') break;
-          i++;
-        } else if (text[i] === "\n") line++;
-        value += text[i];
-      }
-      i++;
-      while (text[i] === " " || text[i] === "\t") i++;
-      if (i < text.length && !/[\r\n]/.test(text[i]) && text[i] !== sep)
-        throw new Error(
-          `line ${line}: text after a closing quote (quote the whole field, and double the quotes in it)`,
-        );
-    } else {
-      let end = i;
-      while (
-        end < text.length &&
-        text[end] !== sep &&
-        text[end] !== "\r" &&
-        text[end] !== "\n"
-      )
-        end++;
-      value = text.slice(i, end).trim();
-      i = end;
-    }
-    fields.push(value);
-    if (text[i] === sep) {
-      i++;
-      continue;
-    }
-    if (fields.length > 1 || fields[0] !== "") records.push(fields);
-    fields = [];
-    if (text[i] === "\r") i++;
-    if (text[i] === "\n") i++;
-    line++;
-    if (i >= text.length) break;
-  }
-  if (records.length === 0) return [];
-  const [headers, ...rows] = records;
-  return rows.map((cells, r) => {
-    // A row is its header's: what's past it would be left out unseen
-    if (cells.slice(headers.length).some(Boolean))
-      throw new Error(`row ${r + 2} has more cells than its header`);
-    // A cell left empty is no value: a CSV can't tell null from a blank
-    const row: Record<string, string | null> = {};
-    headers.forEach((h, i) => (row[h] = cells[i] || null));
-    return row;
-  });
-}
-
-// Startup errors in seed files carry code ESEED: shown as a plain message, not a stack trace
-function seedError(message: string): Error {
-  return Object.assign(new Error(message), { code: "ESEED" });
-}
-
-// A JSON data file's rows: a list of objects
-// A number that a double can't hold as written (9007199254740993, an Int64; 1.50, whose
-// zero a Decimal keeps) is read as its text, which the property's type then reads: the
-// source text is JSON.parse's third reviver argument (Node 21 and later)
-const keepDigits = ((
-  _key: string,
-  value: unknown,
-  context?: { source?: string },
-) =>
-  typeof value === "number" &&
-  context?.source !== undefined &&
-  context.source !== String(value)
-    ? context.source
-    : value) as (key: string, value: unknown) => unknown;
-
-function jsonRows(text: string): Record<string, unknown>[] {
-  const rows: unknown = JSON.parse(text.replace(/^\uFEFF/, ""), keepDigits);
-  if (!Array.isArray(rows))
-    throw new Error('a JSON data file is a list of rows: [{ "ID": 1 }, ...]');
-  rows.forEach((row, i) => {
-    if (row === null || typeof row !== "object" || Array.isArray(row))
-      throw new Error(`row ${i + 1}: a row is an object, { "ID": 1 }`);
-  });
-  return rows as Record<string, unknown>[];
-}
-
-function loadSeedFile(
-  dataDir: string,
-  candidates: string[],
-): { file: string | undefined; rows: Record<string, unknown>[] } {
-  for (const base of candidates) {
-    for (const ext of ["csv", "json"]) {
-      const file = path.join(dataDir, `${base}.${ext}`);
-      if (fs.existsSync(file)) {
-        const text = fs.readFileSync(file, "utf8");
-        try {
-          return {
-            file,
-            rows: ext === "csv" ? parseCsv(text) : jsonRows(text),
-          };
-        } catch (e) {
-          throw seedError(`${file}: ${(e as Error).message}`);
-        }
-      }
-    }
-  }
-  return { file: undefined, rows: [] };
-}
-
-// The columns of a data file's rows that metadata.xml doesn't have. They're ignored, as
-// metadata.xml says what an entity has; one may be a typo, so the log names them.
-function ignoredColumns(type: EntityType, rows: Row[]): string[] {
-  const names = new Set(rows.flatMap((row) => Object.keys(row)));
-  return [...names].filter(
-    (name) =>
-      !name.includes("@") &&
-      name !== "__metadata" &&
-      !own(type.properties, name) &&
-      !own(type.hiddenKeys, name) &&
-      !own(type.navigations, name) &&
-      !own(type.disabledNavigations, name),
-  );
-}
+import {
+  assertUnique,
+  ignoredColumns,
+  linkRows,
+  loadSeedFile,
+  seedError,
+  unreadFiles,
+} from "./store-files.ts";
 
 // A change the store made inside a transaction, with what it takes to undo it. Rows change
 // in place, so an update keeps the row's old values of the fields it set (absent: the
@@ -208,22 +79,6 @@ function fingerprint(rows: readonly Row[]): string {
     typeof value === "number" && !Number.isFinite(value) ? `$${value}` : value,
   );
   return createHash("sha256").update(json).digest("base64url");
-}
-
-// Throws when two rows of a data file have the same key (columns): a request could reach only
-// the first, and persistence, which keeps rows by key, one of them
-function assertUnique(rows: Row[], columns: string[], file: string): void {
-  const line = (i: number) => (file.endsWith(".csv") ? i + 2 : i + 1);
-  const seen = new Map<string, number>();
-  rows.forEach((row, i) => {
-    const key = valuesKey(columns.map((c) => row[c]));
-    const first = seen.get(key);
-    if (first !== undefined)
-      throw seedError(
-        `${file}: rows ${line(first)} and ${line(i)} have the same key, ${columns.map((c) => `${c} ${JSON.stringify(row[c])}`).join(", ")}`,
-      );
-    seen.set(key, i);
-  });
 }
 
 class Store {
@@ -336,58 +191,18 @@ class Store {
 
     // The link sets, kept like entity sets: a data file's, or generated ones
     for (const set of Object.values(model.linkSets)) {
-      const { file, rows } = loadSeedFile(dataDir, [set.name]);
+      const { file, rows } = linkRows(model, dataDir, set);
       files[set.name] = file;
-      this.data[set.name] = rows.map((row, r) => {
-        const link: Row = {};
-        try {
-          for (const end of set.ends) {
-            const type =
-              model.entityTypes[model.entitySets[end.set].entityType];
-            // A contained type's parent keys are hidden keys (see resolveContainment)
-            end.columns.forEach((c, i) => {
-              const k = end.keys[i];
-              const prop = type.properties[k] ?? type.hiddenKeys![k];
-              link[c] = propToInternal(row[c], prop);
-            });
-          }
-        } catch (e) {
-          throw seedError(
-            `${file}: row ${file?.endsWith(".csv") ? r + 2 : r + 1}: ${(e as Error).message}`,
-          );
-        }
-        return link;
-      });
-      if (file)
-        assertUnique(
-          this.data[set.name],
-          set.ends.flatMap((end) => end.columns),
-          file,
-        );
+      this.data[set.name] = rows;
       if (!file && mockRows > 0) {
         this.data[set.name] = generateLinks(model, this.data, set);
         this.generatedLinks.push(set.name);
       }
     }
 
-    // What no set read, which is then empty or generated: maybe a typo. By the file itself, not
-    // its name: a filesystem may not tell Rows.json from rows.json.
-    const fileId = (file: string) => {
-      const stat = fs.statSync(file, { throwIfNoEntry: false });
-      return stat && `${stat.dev}:${stat.ino}`;
-    };
-    const read = new Set(
-      Object.values(files)
-        .filter((file) => file !== undefined)
-        .map(fileId),
-    );
-    for (const name of fs.existsSync(dataDir) ? fs.readdirSync(dataDir) : []) {
-      const file = path.join(dataDir, name);
-      // A link to nothing is an editor's lock on a file, .#Rows.json
-      const id = /\.(csv|json)$/.test(name) ? fileId(file) : undefined;
-      if (id && !read.has(id))
-        log(`  ${file}: ignored, no entity set reads it`);
-    }
+    // What no set read, which is then empty or generated: maybe a typo
+    for (const file of unreadFiles(dataDir, Object.values(files)))
+      log(`  ${file}: ignored, no entity set reads it`);
 
     for (const [name, file] of Object.entries(files)) {
       const how = file
@@ -863,5 +678,5 @@ class Store {
   }
 }
 
+export { Store, fingerprint, valuesKey };
 export type { Change };
-export { Store, fingerprint };
