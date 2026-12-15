@@ -139,25 +139,31 @@ Several services can share rules, and operations, from other `config.json` files
 
 Properties named as SAP names them, in its APIs or by their DDIC names, get numbers in SAP's standard ranges, or its standard values, with no rule, from [lib/sap-fields.ts](../lib/sap-fields.ts):
 
-| Field                | Names                                       | Value               |
-| -------------------- | ------------------------------------------- | ------------------- |
-| Purchase order       | `PurchaseOrder`, `PurchaseOrderId`, `Ebeln` | `45########`        |
-| Purchase order item  | `PurchaseOrderItem`, `Ebelp`                | `####0`             |
-| Purchase requisition | `PurchaseRequisition`, `Banfn`              | `001#######`        |
-| Sales order          | `SalesOrder`, `SalesOrderId`, `Vbeln`       | `000#######`        |
-| Sales order item     | `SalesOrderItem`, `Posnr`                   | `#####0`            |
-| Outbound delivery    | `OutboundDelivery`, `DeliveryDocument`      | `008#######`        |
-| Billing document     | `BillingDocument`                           | `009#######`        |
-| Material document    | `MaterialDocument`, `Mblnr`                 | `49########`        |
-| Supplier             | `Supplier`, `SupplierId`, `Lifnr`           | `173#####`          |
-| Customer             | `Customer`, `CustomerId`, `Kunnr`           | `171#####`          |
-| Material             | `Material`, `MaterialId`, `Matnr`           | `TG##`              |
-| Distribution channel | `DistributionChannel`, `Vtweg`              | `10` Direct Sales   |
-| Division             | `Division`, `Spart`                         | `00` Cross-Division |
-| Purchasing group     | `PurchasingGroup`, `Ekgrp`                  | `001`, `002`        |
-| Ledger               | `Ledger`, `SourceLedger`, `Rldnr`           | `0L`                |
-| Chart of accounts    | `ChartOfAccounts`, `Ktopl`                  | `YCOA`              |
-| Controlling area     | `ControllingArea`, `Kokrs`                  | `A000`              |
+| Field                     | Names                                                                                 | Value                                                   |
+| ------------------------- | ------------------------------------------------------------------------------------- | ------------------------------------------------------- |
+| Purchase order            | `PurchaseOrder`, `PurchaseOrderId`, `Ebeln`                                           | `45########`                                            |
+| Purchase order item       | `PurchaseOrderItem`, `Ebelp`                                                          | `####0`                                                 |
+| Purchase requisition      | `PurchaseRequisition`, `Banfn`                                                        | `001#######`                                            |
+| Sales order               | `SalesOrder`, `SalesOrderId`, `Vbeln`                                                 | `000#######`                                            |
+| Sales order item          | `SalesOrderItem`, `Posnr`                                                             | `#####0`                                                |
+| Outbound delivery         | `OutboundDelivery`, `DeliveryDocument`                                                | `008#######`                                            |
+| Billing document          | `BillingDocument`                                                                     | `009#######`                                            |
+| Material document         | `MaterialDocument`, `Mblnr`                                                           | `49########`                                            |
+| Supplier                  | `Supplier`, `SupplierId`, `Lifnr`                                                     | `173#####`                                              |
+| Customer                  | `Customer`, `CustomerId`, `Kunnr`                                                     | `171#####`                                              |
+| Material                  | `Material`, `MaterialId`, `Matnr`                                                     | `TG##`                                                  |
+| Purchase order type       | `PurchaseOrderType`, `Bsart`                                                          | `NB` Standard PO                                        |
+| Sales order type          | `SalesOrderType`, `SalesDocumentType`, `Auart`                                        | `OR` Standard Order (`TA` in `Auart`)                   |
+| Product type              | `ProductType`, `Mtart`                                                                | `FERT`, `HAWA`, `ROH`, with texts                       |
+| Incoterms                 | `IncotermsClassification`, `Inco1`                                                    | `EXW`, `FCA`, `CIF`, `DAP`, `DDP`, with texts           |
+| Payment terms             | `PaymentTerms`, `Zterm`                                                               | `0001` Pay immediately w/o deduction                    |
+| Sales and delivery status | `OverallSDProcessStatus`, `OverallDeliveryStatus`, `DeliveryStatus`, `Gbstk`, `Lfstk` | `A`, `B`, `C`: not yet, partially, completely processed |
+| Distribution channel      | `DistributionChannel`, `Vtweg`                                                        | `10` Direct Sales                                       |
+| Division                  | `Division`, `Spart`                                                                   | `00` Cross-Division                                     |
+| Purchasing group          | `PurchasingGroup`, `Ekgrp`                                                            | `001`, `002`                                            |
+| Ledger                    | `Ledger`, `SourceLedger`, `Rldnr`                                                     | `0L`                                                    |
+| Chart of accounts         | `ChartOfAccounts`, `Ktopl`                                                            | `YCOA`                                                  |
+| Controlling area          | `ControllingArea`, `Kokrs`                                                            | `A000`                                                  |
 
 A key named `ID`, `Id`, `Number` or `Key` goes by its entity type's name: `A_PurchaseRequisitionType.ID` is a purchase requisition's. They apply only where they fit: a number, or a text of at most 12 characters. A `Supplier` of 80 is a name, and gets one.
 

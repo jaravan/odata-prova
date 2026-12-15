@@ -1406,6 +1406,57 @@ describe("mock data: SAP's organisation fields", () => {
   });
 });
 
+describe("mock data: SAP's logistics fields", () => {
+  it("gives types, Incoterms, payment terms and SD statuses SAP's codes and texts", () => {
+    const { rows, how } = keyed(
+      ["Id"],
+      `
+        <Property Name="Id" Type="Edm.Int32" Nullable="false"/>
+        <Property Name="PurchaseOrderType" Type="Edm.String" MaxLength="4"/>
+        <Property Name="SalesOrderType" Type="Edm.String" MaxLength="4"/>
+        <Property Name="Auart" Type="Edm.String" MaxLength="4"/>
+        <Property Name="ProductType" Type="Edm.String" MaxLength="4"/>
+        <Property Name="ProductTypeName" Type="Edm.String" MaxLength="25"/>
+        <Property Name="IncotermsClassification" Type="Edm.String" MaxLength="3"/>
+        <Property Name="PaymentTerms" Type="Edm.String" MaxLength="4"/>
+        <Property Name="OverallSDProcessStatus" Type="Edm.String" MaxLength="1"/>
+        <Property Name="OverallSDProcessStatusDesc" Type="Edm.String" MaxLength="40"/>`,
+    );
+    const TYPES: Record<string, string> = {
+      FERT: "Finished Product",
+      HAWA: "Trading Goods",
+      ROH: "Raw Material",
+    };
+    const STATUSES: Record<string, string> = {
+      A: "Not yet processed",
+      B: "Partially processed",
+      C: "Completely processed",
+    };
+    for (const r of rows) {
+      assert.equal(r.PurchaseOrderType, "NB");
+      assert.equal(r.SalesOrderType, "OR");
+      assert.equal(r.Auart, "TA");
+      assert.equal(r.ProductTypeName, TYPES[r.ProductType as string]);
+      assert.ok(
+        ["EXW", "FCA", "CIF", "DAP", "DDP"].includes(
+          r.IncotermsClassification as string,
+        ),
+      );
+      assert.equal(r.PaymentTerms, "0001");
+      // SAP's own status codes, not the generic ones, with their text
+      assert.equal(
+        r.OverallSDProcessStatusDesc,
+        STATUSES[r.OverallSDProcessStatus as string],
+      );
+    }
+    assert.equal(how("ProductType"), "one of 3 codes");
+    assert.equal(
+      how("OverallSDProcessStatusDesc"),
+      "the text of its OverallSDProcessStatus",
+    );
+  });
+});
+
 describe("mock data: debit and credit", () => {
   it("gives a posting key that fits the side and the account type", () => {
     const { rows, how } = keyed(
