@@ -123,6 +123,11 @@ export interface EnumType {
   members: { name: string; value: string }[];
 }
 
+export interface Bound {
+  value: number;
+  exclusive: boolean;
+}
+
 // A property, as normalizeProperty reads it and resolveTypeRef completes it
 export interface Property {
   name: string;
@@ -140,6 +145,10 @@ export interface Property {
   label?: string;
   // A V4 document's Common.Label, inline or in an <Annotations> block (label is V2's sap:label)
   commonLabel?: string;
+  // Validation.Minimum and Maximum: the least and most a number may be, the bound itself
+  // left out when Validation.Exclusive says so
+  minimum?: Bound;
+  maximum?: Bound;
   // The sap: attributes of a V2 document, without the prefix (creatable, updatable, label, ...)
   sap: Record<string, string>;
   isCollection: boolean;

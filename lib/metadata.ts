@@ -6,6 +6,7 @@
 import fs from "node:fs";
 import { XMLParser, XMLValidator } from "fast-xml-parser";
 import type {
+  Bound,
   ComplexType,
   Container,
   EntityType,
@@ -313,7 +314,7 @@ function parseMetadata(
   // Before flattenInheritance: derived types share them
   parseComputed(model, schemas, qualify);
   parseMeasures(model, schemas, qualify);
-  parseLabels(model, schemas, qualify);
+  parseValueHints(model, schemas, qualify);
 
   parseOperations(model, schemas, isV4);
   flattenInheritance(model.complexTypes, "ComplexType");
@@ -589,18 +590,34 @@ function parseMeasures(model: Model, schemas: Xml[], qualify: Qualify): void {
     }
 }
 
-// A property's Common.Label with a String, inline or in an <Annotations> block targeting
-// "Ns.Type/Prop", into p.commonLabel. The mock data generator reads it (see generate.ts).
-function parseLabels(model: Model, schemas: Xml[], qualify: Qualify): void {
+// What says what a property's values are like, inline or in an <Annotations> block targeting
+// "Ns.Type/Prop": its Common.Label with a String, into p.commonLabel, and its
+// Validation.Minimum and Maximum, into p.minimum and p.maximum. The mock data generator reads
+// them (see generate.ts).
+function parseValueHints(model: Model, schemas: Xml[], qualify: Qualify): void {
+  const VALIDATION = "Org.OData.Validation.V1";
+  const bound = (a: Xml): Bound | undefined => {
+    const value = Number(a.Decimal ?? a.Int ?? a.Float ?? a.Double);
+    if (!Number.isFinite(value)) return undefined;
+    const exclusive = list(a.Annotation).some(
+      (e: Xml) =>
+        qualify(e.Term) === `${VALIDATION}.Exclusive` && e.Bool !== "false",
+    );
+    return { value, exclusive };
+  };
   const read = (p: Property | undefined, annotations: Xml) => {
-    for (const a of list(annotations))
+    if (!p) return;
+    for (const a of list(annotations)) {
+      if (a.Qualifier) continue;
+      const term = qualify(a.Term);
       if (
-        p &&
-        !a.Qualifier &&
-        typeof a.String === "string" &&
-        qualify(a.Term) === "com.sap.vocabularies.Common.v1.Label"
+        term === "com.sap.vocabularies.Common.v1.Label" &&
+        typeof a.String === "string"
       )
         p.commonLabel ??= a.String;
+      else if (term === `${VALIDATION}.Minimum`) p.minimum ??= bound(a);
+      else if (term === `${VALIDATION}.Maximum`) p.maximum ??= bound(a);
+    }
   };
   const types = { ...model.entityTypes, ...model.complexTypes };
   for (const schema of schemas) {

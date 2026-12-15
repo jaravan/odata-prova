@@ -1098,6 +1098,29 @@ function numberRange(prop: Property, whole = false): [number, number, Share?] {
   return [1, 1000];
 }
 
+// A range within the bounds the metadata sets (Validation.Minimum, Maximum), which every
+// value keeps to, whatever its name suggests. One bound cuts the range, or moves it to its
+// side, as wide as it was, when the range is all on the other: 10 to 5000 at most 100 is 10
+// to 100, at least 10000 is 10000 to 14990. step: the least a number can grow by (1, or 0.01 at Scale 2), to leave out
+// an exclusive bound.
+function bounded(
+  prop: Property,
+  [min, max]: [number, number],
+  step: number,
+): [number, number] {
+  const width = max - min;
+  const lo = prop.minimum
+    ? prop.minimum.value + (prop.minimum.exclusive ? step : 0)
+    : undefined;
+  const hi = prop.maximum
+    ? prop.maximum.value - (prop.maximum.exclusive ? step : 0)
+    : undefined;
+  if (lo !== undefined && hi !== undefined) return [lo, Math.max(lo, hi)];
+  if (lo !== undefined) return [Math.max(min, lo), max > lo ? max : lo + width];
+  if (hi !== undefined) return [min < hi ? min : hi - width, Math.min(max, hi)];
+  return [min, max];
+}
+
 // Where in its range a share falls, as real ones do: mostly 40 to 100 %, some lower, and now
 // and then at either end, which a UI must show too (a full progress bar, an empty one)
 function spread(rng: Rng): number {
@@ -1120,7 +1143,7 @@ function integerValue(c: Ctx, type: string): number {
   if (isFiscalYear(name)) return yearOf(c.anchors.date());
   if (isFiscalPeriod(name)) return monthOf(c.anchors.date());
   const [low, high, share] = numberRange(c.prop, true);
-  let [min, max] = [low, high];
+  let [min, max] = bounded(c.prop, [low, high], 1);
   const limits = INT_LIMITS[type];
   if (limits) [min, max] = [Math.max(min, limits[0]), Math.min(max, limits[1])];
   [min, max] = [Math.ceil(min), Math.floor(max)];
@@ -1142,7 +1165,7 @@ function decimalValue(c: Ctx): string {
     /price/i.test(c.prop.name) && !saysPercent(c.prop)
       ? c.anchors.product().price
       : numberRange(c.prop);
-  let [min, max] = [low, high];
+  let [min, max] = bounded(c.prop, [low, high], 10 ** -scale);
   if (/^\d+$/.test(c.prop.precision ?? "")) {
     const top = 10 ** (Number(c.prop.precision) - scale) - 1;
     max = Math.min(max, top);
@@ -2203,6 +2226,31 @@ function sourceOf(
     : each;
 }
 
+// A decimal's how, when no rule decides it (see decimalValue)
+function decimalHow(prop: Property, measures: Measures): How {
+  const lower = prop.name.toLowerCase();
+  if (saysPercent(prop)) return shareHow(prop)!;
+  if (/price/.test(lower)) return { how: "the row's product's price" };
+  if (isExchangeRate(lower)) return { how: "an exchange rate, 0.5 to 2" };
+  const share = shareHow(prop);
+  if (share) return share;
+  if (measures.quantities.has(prop.name) || /quantity|qty|menge/.test(lower))
+    return { how: "a quantity, whole for counted units" };
+  return { how: "a number" };
+}
+
+// A number's how, with the bounds the metadata sets it (see bounded)
+function withBounds(prop: Property, how: How): How {
+  const { minimum: lo, maximum: hi } = prop;
+  const bounds = [
+    lo && `${lo.exclusive ? "more than" : "at least"} ${lo.value}`,
+    hi && `${hi.exclusive ? "less than" : "at most"} ${hi.value}`,
+  ].filter(Boolean);
+  return bounds.length
+    ? { ...how, how: `${how.how}, ${bounds.join(" and ")}` }
+    : how;
+}
+
 // A share's how (see spread)
 function shareHow(prop: Property, whole = false): How | undefined {
   const share = numberRange(prop, whole)[2];
@@ -2261,16 +2309,7 @@ function elementSource(
     case "Edm.Decimal":
     case "Edm.Double":
     case "Edm.Single":
-      if (saysPercent(prop)) return shareHow(prop)!;
-      if (/price/.test(lower)) return { how: "the row's product's price" };
-      if (isExchangeRate(lower)) return { how: "an exchange rate, 0.5 to 2" };
-      if (shareHow(prop)) return shareHow(prop)!;
-      if (
-        measures.quantities.has(prop.name) ||
-        /quantity|qty|menge/.test(lower)
-      )
-        return { how: "a quantity, whole for counted units" };
-      return shareHow(prop) ?? { how: "a number" };
+      return withBounds(prop, decimalHow(prop, measures));
     case "Edm.Byte":
     case "Edm.SByte":
     case "Edm.Int16":
@@ -2279,7 +2318,7 @@ function elementSource(
       if (isCriticality(lower)) return { how: "a criticality, 0 to 3" };
       if (isFiscalYear(lower)) return { how: "the year of the row's date" };
       if (isFiscalPeriod(lower)) return { how: "the month of the row's date" };
-      return shareHow(prop, true) ?? { how: "a number" };
+      return withBounds(prop, shareHow(prop, true) ?? { how: "a number" });
     case "Edm.Boolean":
       return isRareFlag(lower)
         ? { how: "true on about 1 row in 10" }

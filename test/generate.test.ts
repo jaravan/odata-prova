@@ -935,6 +935,58 @@ describe("mock data: SAP's texts, flags and criticalities", () => {
     }
   };
 
+  it("keeps a number within its Validation bounds", () => {
+    const bounds = (min: string, max: string) =>
+      [
+        min && `<Annotation Term="Validation.Minimum" ${min}/>`,
+        max && `<Annotation Term="Validation.Maximum" ${max}/>`,
+      ].join("");
+    const { rows, how } = from(`<?xml version="1.0" encoding="utf-8"?>
+<edmx:Edmx Version="4.0" xmlns:edmx="http://docs.oasis-open.org/odata/ns/edmx">
+  <edmx:Reference Uri="https://oasis-tcs.github.io/odata-vocabularies/vocabularies/Org.OData.Validation.V1.xml">
+    <edmx:Include Namespace="Org.OData.Validation.V1" Alias="Validation"/>
+  </edmx:Reference>
+  <edmx:DataServices>
+    <Schema Namespace="Z" xmlns="http://docs.oasis-open.org/odata/ns/edm">
+      <EntityType Name="Doc">
+        <Key><PropertyRef Name="Id"/></Key>
+        <Property Name="Id" Type="Edm.Int32" Nullable="false"/>
+        <Property Name="Rating" Type="Edm.Decimal" Precision="3" Scale="1">
+          ${bounds('Decimal="0"', 'Decimal="5"')}
+        </Property>
+        <Property Name="Level" Type="Edm.Int32">
+          <Annotation Term="Validation.Minimum" Int="1">
+            <Annotation Term="Validation.Exclusive" Bool="true"/>
+          </Annotation>
+          ${bounds("", 'Int="10"')}
+        </Property>
+        <Property Name="NetAmount" Type="Edm.Decimal" Precision="15" Scale="2"/>
+        <Property Name="Weight" Type="Edm.Double"/>
+      </EntityType>
+      <EntityContainer Name="C"><EntitySet Name="Docs" EntityType="Z.Doc"/></EntityContainer>
+      <Annotations Target="Z.Doc/NetAmount">${bounds("", 'Decimal="100"')}</Annotations>
+      <Annotations Target="Z.Doc/Weight">${bounds('Decimal="10000"', "")}</Annotations>
+    </Schema>
+  </edmx:DataServices>
+</edmx:Edmx>`);
+    const of = (p: string) => rows.map((r) => Number(r[p]));
+    const within = (p: string, min: number, max: number) => {
+      assert.ok(
+        of(p).every((v) => v >= min && v <= max),
+        `${p}: ${of(p).join()}`,
+      );
+      // The whole range, not one end of it
+      assert.ok(new Set(of(p)).size > 5, p);
+    };
+    within("Rating", 0, 5);
+    within("Level", 2, 10);
+    // One bound cuts the range its name gives, or moves it past the bound
+    within("NetAmount", 10, 100);
+    within("Weight", 10000, 20000);
+    assert.equal(how("Rating"), "a number, at least 0 and at most 5");
+    assert.equal(how("Level"), "a number, more than 1 and at most 10");
+  });
+
   it("knows a percentage by its unit, and gives a percentage's unit %", () => {
     const { rows, how } = from(`<?xml version="1.0" encoding="utf-8"?>
 <edmx:Edmx Version="4.0" xmlns:edmx="http://docs.oasis-open.org/odata/ns/edmx">
