@@ -1504,6 +1504,52 @@ describe("mock data: a document's two currencies", () => {
     assert.equal(how("ExchangeRateType"), "M, the standard rate type");
   });
 
+  it("gives a rate typed as text a rate, the real one in a document", () => {
+    const alone = keyed(
+      ["Id"],
+      `
+        <Property Name="Id" Type="Edm.Int32" Nullable="false"/>
+        <Property Name="Kursf" Type="Edm.String" MaxLength="12"/>`,
+    );
+    for (const r of alone.rows) {
+      assert.match(r.Kursf as string, /^\d\.\d{5}$/);
+      assert.ok(Number(r.Kursf) >= 0.5 && Number(r.Kursf) <= 2);
+    }
+    assert.equal(alone.how("Kursf"), "an exchange rate, 0.5 to 2");
+    const { rows, how } = keyed(
+      ["Id"],
+      `
+        <Property Name="Id" Type="Edm.Int32" Nullable="false"/>
+        <Property Name="TransactionCurrency" Type="Edm.String" MaxLength="5"/>
+        <Property Name="CompanyCodeCurrency" Type="Edm.String" MaxLength="5"/>
+        <Property Name="ExchangeRate" Type="Edm.String" MaxLength="12"/>
+        ${amount("AmountInTransactionCurrency", "TransactionCurrency")}
+        ${amount("AmountInCompanyCodeCurrency", "CompanyCodeCurrency")}`,
+    );
+    for (const r of rows) {
+      const rate = Number(r.ExchangeRate);
+      assert.match(r.ExchangeRate as string, /^\d+\.\d{5}$/);
+      if (r.TransactionCurrency === r.CompanyCodeCurrency)
+        assert.equal(r.ExchangeRate, "1.00000");
+      else {
+        const cross =
+          EUR_RATES[r.CompanyCodeCurrency as string] /
+          EUR_RATES[r.TransactionCurrency as string];
+        assert.ok(Math.abs(rate / cross - 1) <= 0.021, `${rate}, not ${cross}`);
+      }
+      assert.ok(
+        Math.abs(
+          Number(r.AmountInCompanyCodeCurrency) -
+            Number(r.AmountInTransactionCurrency) * rate,
+        ) <= 0.5,
+      );
+    }
+    assert.match(
+      how("ExchangeRate"),
+      /^1 in CompanyCodeCurrency, else the ECB's rate/,
+    );
+  });
+
   it("takes its rates from a fixed list, not the network", (t) => {
     t.mock.method(globalThis, "fetch", () => {
       throw new Error("fetch called");

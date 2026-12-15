@@ -835,6 +835,13 @@ const STRING_RULES: [RegExp, (c: Ctx) => string, How, "code"?][] = [
     { how: "follows the row's debit or credit and account type" },
   ],
   [
+    // A rate typed as text: 0.5 to 2, or the real one between a document's currencies (see
+    // currencyPair)
+    /(exchangerate|ukurs|kursf)$/,
+    (c) => (0.5 + c.rng() * 1.5).toFixed(5),
+    { how: "an exchange rate, 0.5 to 2" },
+  ],
+  [
     // SAP's standard rate type (Kurst), and its text: what an S/4HANA document is posted at
     /^(exchangeratetype|kurst)(_?(name|text|txt|desc|descr|description))?$/,
     (c) =>
@@ -1068,6 +1075,12 @@ const isQuantity = (c: Ctx) =>
 // An exchange rate (ExchangeRate, SAP's Ukurs and Kursf): about what one major currency is in
 // another. Not a percentage, though it's named a rate.
 const isExchangeRate = (name: string) => /exchangerate|ukurs|kursf/.test(name);
+// A property that holds a rate: a number named so, or a text, as some Gateway services type
+// Kursf (not its date or type)
+const isRate = (p: Property) =>
+  isNumber(p)
+    ? isExchangeRate(p.name.toLowerCase())
+    : p.type === "Edm.String" && /(exchangerate|ukurs|kursf)$/i.test(p.name);
 
 // A share of a whole, by its name: a percentage (DiscountPercent, Confidence, TaxRate), or a
 // fraction of 1 (Ratio, Factor). A rate is a percentage only with such a word: an
@@ -2007,9 +2020,7 @@ function currencyPair(
   return {
     transaction,
     companyCode,
-    rate: props.find(
-      (p) => isNumber(p) && isExchangeRate(p.name.toLowerCase()),
-    ),
+    rate: props.find((p) => isRate(p)),
     amounts: inCurrency(transaction).flatMap((t) => {
       const c = inCurrency(companyCode).find(
         (c) => amountBase(c.name) === amountBase(t.name),
@@ -2041,9 +2052,11 @@ function rateOn(from: string, to: string, day: number): number | undefined {
   return (b / a) * (1 + drift);
 }
 
-// A rate as prop holds it: a decimal to its Scale, else six significant digits
+// A rate as prop holds it: a decimal to its Scale, a text to five decimals, else six
+// significant digits
 function rateValue(prop: Property, rate: number): PrimitiveValue {
   if (prop.type === "Edm.Decimal") return rate.toFixed(decimalScale(prop));
+  if (prop.type === "Edm.String") return fit(rate.toFixed(5), prop.maxLength);
   return Number(rate.toPrecision(6));
 }
 
@@ -2125,7 +2138,7 @@ function fromHeader(
       !fk.props.includes(p.name) &&
       !ruleFor(rules, fk.set, p.name) &&
       (measures.currencies.has(p.name) ||
-        (isNumber(p) && isExchangeRate(p.name.toLowerCase())) ||
+        isRate(p) ||
         /^(exchangeratedate|wwert)$/i.test(p.name) ||
         (p.type === "Edm.String" &&
           /currency|waers|companycode|bukrs|plant|werks/i.test(p.name))),
