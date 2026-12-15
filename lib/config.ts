@@ -23,6 +23,9 @@
 //   "EUR", 5, true      always this value
 //   ["1000", "2000"]    one of these, a value repeated being more likely; never parsed, so
 //                       ["A#1"] is the way to write a value with a # or .. in it
+//   { "KR": "Vendor Invoice", ... }
+//                       a code list: one of the codes, and the property named as its text
+//                       (AccountingDocumentTypeName, StatusText) gets the code's text
 // Here they're read and their shape checked; that they fit the model is checked where they're
 // applied.
 
@@ -38,7 +41,9 @@ export type MockValue =
   | { kind: "count"; prefix: string; width: number; suffix: string }
   | { kind: "range"; type: "number" | "date"; min: string; max: string }
   | { kind: "constant"; value: string | number | boolean | null }
-  | { kind: "list"; values: (string | number | boolean | null)[] };
+  | { kind: "list"; values: (string | number | boolean | null)[] }
+  // [code, text], in the order written
+  | { kind: "codes"; codes: [string, string][] };
 
 export interface MockRule {
   // As written, and split: set undefined for a rule on every set; path is the property, or
@@ -66,7 +71,7 @@ type Json = string | number | boolean | null | Json[] | { [key: string]: Json };
 type Scalar = string | number | boolean | null;
 // A mock rule's value as written in config.json: a value, a running number or range in a
 // string, or a list (see parseMockValue)
-export type MockWritten = Scalar | Scalar[];
+export type MockWritten = Scalar | Scalar[] | Record<string, string>;
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 const NUMBER = /^-?\d+(\.\d+)?$/;
@@ -90,10 +95,19 @@ function parseMockValue(written: Json, where: string): MockValue {
         );
     return { kind: "list", values: written as Scalar[] };
   }
-  if (written !== null && typeof written === "object")
-    throw configError(
-      `${where}: write a value ("EUR"), a running number ("45########"), a range ("100..500") or a list (["A", "B"])`,
-    );
+  if (written !== null && typeof written === "object") {
+    const codes = Object.entries(written);
+    if (!codes.length)
+      throw configError(
+        `${where}: an empty code list, give at least one code and its text: { "KR": "Vendor Invoice" }`,
+      );
+    for (const [code, text] of codes)
+      if (typeof text !== "string")
+        throw configError(
+          `${where}: a code list gives each code a text, "${code}" has ${JSON.stringify(text)}: { "KR": "Vendor Invoice" }`,
+        );
+    return { kind: "codes", codes: codes as [string, string][] };
+  }
   if (typeof written !== "string") return { kind: "constant", value: written };
 
   const runs = written.match(/#+/g) ?? [];

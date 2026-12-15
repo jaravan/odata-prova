@@ -214,7 +214,12 @@ function misfit(
       }
       return undefined;
     default: {
-      const values = value.kind === "list" ? value.values : [value.value];
+      const values =
+        value.kind === "list"
+          ? value.values
+          : value.kind === "codes"
+            ? value.codes.map(([code]) => code)
+            : [value.value];
       for (const v of values) {
         if (prop.enumType && v !== null) {
           const member = prop.enumType.members.find(

@@ -874,40 +874,41 @@ describe("mock data: SAP's texts, flags and criticalities", () => {
   });
 });
 
-describe("mock data: a key of several parts", () => {
-  // The rows of a set Docs keyed by keys, of the given properties (the keys' among them), with
-  // config.json's mock rules, and where each one's value comes from
-  const keyed = (keys: string[], props: string, mock?: object) => {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "mock-"));
-    fs.writeFileSync(
-      path.join(dir, "metadata.xml"),
-      `<?xml version="1.0" encoding="utf-8"?>
+// The rows of a set Docs keyed by keys, of the given properties (the keys' among them), with
+// config.json's mock rules, and where each one's value comes from
+const keyed = (keys: string[], props: string, mock?: object) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "mock-"));
+  fs.writeFileSync(
+    path.join(dir, "metadata.xml"),
+    `<?xml version="1.0" encoding="utf-8"?>
 <edmx:Edmx Version="4.0" xmlns:edmx="http://docs.oasis-open.org/odata/ns/edmx">
-  <edmx:DataServices>
-    <Schema Namespace="Z" xmlns="http://docs.oasis-open.org/odata/ns/edm">
-      <EntityType Name="Doc">
-        <Key>${keys.map((k) => `<PropertyRef Name="${k}"/>`).join("")}</Key>${props}
-      </EntityType>
-      <EntityContainer Name="C">
-        <EntitySet Name="Docs" EntityType="Z.Doc"/>
-      </EntityContainer>
-    </Schema>
-  </edmx:DataServices>
+<edmx:DataServices>
+  <Schema Namespace="Z" xmlns="http://docs.oasis-open.org/odata/ns/edm">
+    <EntityType Name="Doc">
+      <Key>${keys.map((k) => `<PropertyRef Name="${k}"/>`).join("")}</Key>${props}
+    </EntityType>
+    <EntityContainer Name="C">
+      <EntitySet Name="Docs" EntityType="Z.Doc"/>
+    </EntityContainer>
+  </Schema>
+</edmx:DataServices>
 </edmx:Edmx>`,
-    );
-    if (mock)
-      fs.writeFileSync(path.join(dir, "config.json"), JSON.stringify({ mock }));
-    try {
-      const { model, store } = load(dir, 30);
-      const rules = resolveMockRules(model, loadConfig(dir).mock);
-      return {
-        rows: store.rows("Docs"),
-        how: (p: string) => sourceOf(model, rules, "Docs", p).how,
-      };
-    } finally {
-      fs.rmSync(dir, { recursive: true });
-    }
-  };
+  );
+  if (mock)
+    fs.writeFileSync(path.join(dir, "config.json"), JSON.stringify({ mock }));
+  try {
+    const { model, store } = load(dir, 30);
+    const rules = resolveMockRules(model, loadConfig(dir).mock);
+    return {
+      rows: store.rows("Docs"),
+      how: (p: string) => sourceOf(model, rules, "Docs", p).how,
+    };
+  } finally {
+    fs.rmSync(dir, { recursive: true });
+  }
+};
+
+describe("mock data: a key of several parts", () => {
   const last = String(new Date().getUTCFullYear() - 1);
   const JOURNAL_ENTRY = `
         <Property Name="CompanyCode" Type="Edm.String" MaxLength="4" Nullable="false"/>
@@ -984,6 +985,61 @@ describe("mock data: a key of several parts", () => {
           FiscalYear: "2025",
         }),
       /mock "FiscalYear": Docs's key \(CompanyCode, FiscalYear\) needs a running number in one of its parts/,
+    );
+  });
+});
+
+describe("mock data: code lists", () => {
+  const DOC = `
+        <Property Name="Id" Type="Edm.Int32" Nullable="false"/>
+        <Property Name="AccountingDocumentType" Type="Edm.String" MaxLength="2"/>
+        <Property Name="AccountingDocumentTypeName" Type="Edm.String" MaxLength="20"/>
+        <Property Name="AccountingDocumentType_Text" Type="Edm.String" MaxLength="40"/>
+        <Property Name="Priority" Type="Edm.Byte"/>
+        <Property Name="PriorityDescription" Type="Edm.String" MaxLength="40"/>
+        <Property Name="Status" Type="Edm.String" MaxLength="1"/>
+        <Property Name="StatusText" Type="Edm.String" MaxLength="40"/>`;
+  const TYPES = {
+    SA: "G/L Account Document",
+    KR: "Vendor Invoice",
+    DR: "Customer Invoice",
+  };
+
+  it("gives a code one of its codes, and the code's text to its texts", () => {
+    const { rows, how } = keyed(["Id"], DOC, {
+      AccountingDocumentType: TYPES,
+      Priority: { "1": "High", "2": "Medium", "3": "Low" },
+      StatusText: "Open",
+    });
+    for (const r of rows) {
+      const type = r.AccountingDocumentType as keyof typeof TYPES;
+      assert.ok(type in TYPES, type);
+      // Cut to its MaxLength
+      assert.equal(r.AccountingDocumentTypeName, TYPES[type].slice(0, 20));
+      assert.equal(r.AccountingDocumentType_Text, TYPES[type]);
+      assert.equal(
+        r.PriorityDescription,
+        { 1: "High", 2: "Medium", 3: "Low" }[r.Priority as 1 | 2 | 3],
+      );
+      // A text with a rule of its own keeps it
+      assert.equal(r.StatusText, "Open");
+    }
+    assert.equal(new Set(rows.map((r) => r.AccountingDocumentType)).size, 3);
+    assert.equal(how("AccountingDocumentType"), "one of 3 codes");
+    assert.equal(
+      how("AccountingDocumentTypeName"),
+      "the text of its AccountingDocumentType",
+    );
+    assert.equal(how("StatusText"), '"Open"');
+  });
+
+  it("says when a code doesn't fit its property", () => {
+    assert.throws(
+      () =>
+        keyed(["Id"], DOC, {
+          "Docs.AccountingDocumentType": { ABC: "Too long" },
+        }),
+      /"ABC" is 3 long, MaxLength is 2/,
     );
   });
 });

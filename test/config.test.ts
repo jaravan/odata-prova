@@ -64,12 +64,23 @@ describe("config.json: mock rule values", () => {
     });
   });
 
+  it("reads an object as a code list, in the order written", () => {
+    assert.deepEqual(value({ SA: "G/L Account Document", "01": "Invoice" }), {
+      kind: "codes",
+      codes: [
+        ["SA", "G/L Account Document"],
+        ["01", "Invoice"],
+      ],
+    });
+  });
+
   it("says what's wrong, and how to write it", () => {
     assert.throws(() => value([]), /config.json: mock "X": an empty list/);
     assert.throws(
-      () => value({ min: 1 }),
-      /write a value \("EUR"\), a running number/,
+      () => value({ KR: 1 }),
+      /a code list gives each code a text, "KR" has 1/,
     );
+    assert.throws(() => value({}), /an empty code list/);
     assert.throws(() => value([["A"]]), /a list holds values, not lists/);
     assert.throws(
       () => value("A#B#"),

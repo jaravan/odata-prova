@@ -88,14 +88,15 @@ Derived values aren't recalculated. Deleting an item leaves its order's total as
 
 A rule's value is one of these:
 
-| You write                  | Each generated row gets                                                                                     |
-| -------------------------- | ----------------------------------------------------------------------------------------------------------- |
-| `"45########"`             | A running number in the `#`s, zero-padded to their count, the rest as written: `4500000001`, `4500000002`   |
-| `"####0"`                  | The same, so an item counts by 10: `00010`, `00020`. A key part under a parent starts over for each parent. |
-| `"100..50000"`             | A number in that range, with the property's decimals (on a text property, the decimals written)             |
-| `"2025-01-01..2025-06-30"` | A date in that range                                                                                        |
-| `"EUR"`, `5`, `true`       | Always that value                                                                                           |
-| `["Open", "Approved"]`     | One of those. Repeat a value to make it more likely: `["Open", "Open", "Approved"]`                         |
+| You write                                              | Each generated row gets                                                                                                                   |
+| ------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| `"45########"`                                         | A running number in the `#`s, zero-padded to their count, the rest as written: `4500000001`, `4500000002`                                 |
+| `"####0"`                                              | The same, so an item counts by 10: `00010`, `00020`. A key part under a parent starts over for each parent.                               |
+| `"100..50000"`                                         | A number in that range, with the property's decimals (on a text property, the decimals written)                                           |
+| `"2025-01-01..2025-06-30"`                             | A date in that range                                                                                                                      |
+| `"EUR"`, `5`, `true`                                   | Always that value                                                                                                                         |
+| `["Open", "Approved"]`                                 | One of those. Repeat a value to make it more likely: `["Open", "Open", "Approved"]`                                                       |
+| `{ "KR": "Vendor Invoice", "DR": "Customer Invoice" }` | One of the codes. The property named as its text gets the code's: `…Name`, `…Text`, `…_Text`, `…Txt`, `…Desc`, `…Descr` or `…Description` |
 
 A list is never read for `#` or `..`: to always write `A#1`, write `["A#1"]`.
 

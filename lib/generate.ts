@@ -1057,6 +1057,8 @@ function ruleValue(c: Ctx, value: MockValue, seq = c.index): PropertyValue {
       return propToInternal(value.value, c.prop);
     case "list":
       return propToInternal(pick(c.rng, value.values), c.prop);
+    case "codes":
+      return propToInternal(pick(c.rng, value.codes)[0], c.prop);
   }
 }
 
@@ -1302,13 +1304,25 @@ function generateData(
     all[set] = out;
   }
 
-  // Then the other properties. A flag's text says Yes or No as the flag does, unless a mock
-  // rule sets it.
+  // Then the other properties. A flag's text says Yes or No as the flag does, and a code's
+  // text is its code list's for it, unless a mock rule sets the text.
   for (const set of sets) {
     const type = typeOf(set);
     const flagTexts = Object.values(type.properties).flatMap((text) => {
       const flag = flagOf(type, text);
       return flag && !ruleFor(rules, set, text.name) ? [{ text, flag }] : [];
+    });
+    const codeTexts = Object.values(type.properties).flatMap((text) => {
+      const code = codeOf(type, text, rules, set);
+      if (!code || ruleFor(rules, set, text.name)) return [];
+      // The text of each code, as the code's property holds it ("01", or 1 for a number)
+      const value = ruleFor(rules, set, code.name)!.value;
+      const texts = new Map(
+        value.kind === "codes"
+          ? value.codes.map(([k, t]) => [String(propToInternal(k, code)), t])
+          : [],
+      );
+      return [{ text, code, texts }];
     });
     all[set].forEach((row, i) => {
       const rowAnchors =
@@ -1328,6 +1342,10 @@ function generateData(
       }
       for (const { text, flag } of flagTexts)
         row[text.name] = fit(row[flag.name] ? "Yes" : "No", text.maxLength);
+      for (const { text, code, texts } of codeTexts) {
+        const t = texts.get(String(row[code.name]));
+        if (t !== undefined) row[text.name] = fit(t, text.maxLength);
+      }
     });
   }
 
@@ -1384,6 +1402,32 @@ function flagOf(type: EntityType, text: Property): Property | undefined {
       !p.isCollection &&
       [base, `is${base}`].includes(p.name.toLowerCase()),
   );
+}
+
+// The code whose text a property of type is, when a code list (a mock rule, see config.ts)
+// gives the code: AccountingDocumentTypeName, …Text, …_Text, …Txt, …Desc, …Descr or
+// …Description is AccountingDocumentType's
+function codeOf(
+  type: EntityType,
+  text: Property,
+  rules: MockRules,
+  set: string,
+): Property | undefined {
+  if (
+    text.type !== "Edm.String" ||
+    text.isCollection ||
+    type.keys.includes(text.name)
+  )
+    return undefined;
+  const base = /^(.+?)_?(name|text|txt|desc|descr|description)$/i
+    .exec(text.name)?.[1]
+    .toLowerCase();
+  const code = Object.values(type.properties).find(
+    (p) => p.name.toLowerCase() === base,
+  );
+  return code && ruleFor(rules, set, code.name)?.value.kind === "codes"
+    ? code
+    : undefined;
 }
 
 // --- Headers and items --------------------------------------------------------------------
@@ -1553,6 +1597,8 @@ function ruleHow(value: MockValue): string {
       return value.values.length === 1
         ? JSON.stringify(value.values[0])
         : `one of ${value.values.length} values`;
+    case "codes":
+      return `one of ${value.codes.length} codes`;
   }
 }
 
@@ -1631,6 +1677,8 @@ function sourceOf(
     }
     const flag = flagOf(type, prop);
     if (flag) return { how: `Yes or No, as ${flag.name}` };
+    const code = codeOf(type, prop, rules, set);
+    if (code) return { how: `the text of its ${code.name}` };
   }
 
   // A collection holds two such values (see propertyValue)
