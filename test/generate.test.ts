@@ -1025,6 +1025,64 @@ describe("mock data: document types", () => {
   });
 });
 
+describe("mock data: a document's two currencies", () => {
+  const amount = (name: string, currency: string) => `
+        <Property Name="${name}" Type="Edm.Decimal" Precision="23" Scale="3">
+          <Annotation Term="Org.OData.Measures.V1.ISOCurrency" Path="${currency}"/>
+        </Property>`;
+
+  it("posts most in the company code's currency, at the rate 1, and converts the rest", () => {
+    const { rows, how } = keyed(
+      ["AccountingDocument"],
+      `
+        <Property Name="AccountingDocument" Type="Edm.String" MaxLength="10" Nullable="false"/>
+        <Property Name="TransactionCurrency" Type="Edm.String" MaxLength="5"/>
+        <Property Name="CompanyCodeCurrency" Type="Edm.String" MaxLength="5"/>
+        <Property Name="ExchangeRate" Type="Edm.Decimal" Precision="9" Scale="5"/>
+        ${amount("AmountInTransactionCurrency", "TransactionCurrency")}
+        ${amount("AmountInCompanyCodeCurrency", "CompanyCodeCurrency")}`,
+    );
+    const same = rows.filter(
+      (r) => r.TransactionCurrency === r.CompanyCodeCurrency,
+    );
+    assert.ok(same.length > 15 && same.length < 30, `${same.length}`);
+    for (const r of rows) {
+      const t = Number(r.AmountInTransactionCurrency);
+      const c = Number(r.AmountInCompanyCodeCurrency);
+      if (r.TransactionCurrency === r.CompanyCodeCurrency) {
+        assert.equal(r.ExchangeRate, "1.00000");
+        assert.equal(c, t);
+      } else {
+        // At the rate, to the company code currency's decimals (none in yen)
+        assert.ok(Math.abs(c - t * Number(r.ExchangeRate)) <= 0.5, `${t} ${c}`);
+      }
+    }
+    assert.equal(
+      how("TransactionCurrency"),
+      "CompanyCodeCurrency, or another on about 1 row in 5",
+    );
+    assert.equal(
+      how("ExchangeRate"),
+      "1 in CompanyCodeCurrency, else 0.5 to 2",
+    );
+    assert.equal(
+      how("AmountInCompanyCodeCurrency"),
+      "AmountInTransactionCurrency at the row's exchange rate",
+    );
+  });
+
+  it("leaves a single currency alone", () => {
+    const { rows } = keyed(
+      ["Id"],
+      `
+        <Property Name="Id" Type="Edm.Int32" Nullable="false"/>
+        <Property Name="TransactionCurrency" Type="Edm.String" MaxLength="5"/>
+        <Property Name="Country" Type="Edm.String" MaxLength="3"/>`,
+    );
+    assert.ok(together(rows, "Country", "TransactionCurrency") > 0.99);
+  });
+});
+
 describe("mock data: a key of several parts", () => {
   const last = String(new Date().getUTCFullYear() - 1);
   const JOURNAL_ENTRY = `

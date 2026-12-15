@@ -1533,6 +1533,14 @@ function generateData(
       }
     }
   }
+  // A document in a foreign currency now and then, before items take their header's
+  const pairs = new Map<string, CurrencyPair>();
+  for (const set of sets) {
+    const pair = currencyPair(typeOf(set), rules, set);
+    if (!pair) continue;
+    pairs.set(set, pair);
+    foreignCurrencies(all[set], pair, rngs[set]);
+  }
   const headed = fks.filter((fk) => isKeyPart(model, fk));
   for (const fk of headed)
     if (sets.includes(fk.set)) itemsInherit(model, all, fk, rules);
@@ -1543,6 +1551,8 @@ function generateData(
     for (const row of all[set])
       for (const { amount, currency } of amounts)
         row[amount.name] = inCurrency(amount, row[amount.name], row[currency]);
+    const pair = pairs.get(set);
+    if (pair) convertedAmounts(all[set], pair, rngs[set]);
   }
   for (const fk of headed)
     if (sets.includes(fk.principal)) headerTotals(model, all, fk, rules);
@@ -1673,8 +1683,115 @@ function headerTotal(header: EntityType): Property | undefined {
   );
 }
 
+// A document's two currencies, as a journal entry has them: the one it's posted in
+// (TransactionCurrency, BKPF's Waers next to Hwaer) and its company code's
+// (CompanyCodeCurrency, Hwaer), with the rate between them and the amounts in each, paired by
+// name: AmountInTransactionCurrency and AmountInCompanyCodeCurrency, Wrbtr and Dmbtr. None
+// that a mock rule sets, nor a key.
+interface CurrencyPair {
+  transaction: Property;
+  companyCode: Property;
+  rate?: Property;
+  amounts: [transaction: Property, companyCode: Property][];
+}
+const FOREIGN_CURRENCIES = ["EUR", "USD", "GBP", "CHF", "JPY"];
+// An amount's name without its currency: AmountInTransactionCurrency, DebitAmountInCoCodeCrcy
+const amountBase = (name: string) =>
+  /^(wrbtr|dmbtr)$/i.test(name)
+    ? "btr"
+    : name
+        .toLowerCase()
+        .replace(
+          /in(transaction|trans|document|doc|companycode|cocode|local)(currency|crcy)$/,
+          "",
+        );
+
+function currencyPair(
+  type: EntityType,
+  rules: MockRules,
+  set: string,
+): CurrencyPair | undefined {
+  const props = Object.values(type.properties).filter(
+    (p) =>
+      !p.isCollection &&
+      !type.keys.includes(p.name) &&
+      !ruleFor(rules, set, p.name),
+  );
+  const named = (re: RegExp) =>
+    props.find((p) => p.type === "Edm.String" && re.test(p.name));
+  const companyCode = named(/^(companycodecurrency|localcurrency|hwaer)$/i);
+  const transaction = named(
+    companyCode && /^hwaer$/i.test(companyCode.name)
+      ? /^(transactioncurrency|documentcurrency|waers)$/i
+      : /^(transactioncurrency|documentcurrency)$/i,
+  );
+  if (!companyCode || !transaction) return undefined;
+  const amounts = amountsOf(type).filter(({ amount }) =>
+    props.includes(amount),
+  );
+  const inCurrency = (p: Property) =>
+    amounts.filter((a) => a.currency === p.name).map((a) => a.amount);
+  return {
+    transaction,
+    companyCode,
+    rate: props.find(
+      (p) => isNumber(p) && isExchangeRate(p.name.toLowerCase()),
+    ),
+    amounts: inCurrency(transaction).flatMap((t) => {
+      const c = inCurrency(companyCode).find(
+        (c) => amountBase(c.name) === amountBase(t.name),
+      );
+      return c ? [[t, c] as [Property, Property]] : [];
+    }),
+  };
+}
+
+// About 1 document in 5 is posted in a foreign currency; the others in their company code's,
+// at the rate 1
+function foreignCurrencies(rows: Row[], pair: CurrencyPair, rng: Rng): void {
+  for (const row of rows) {
+    const own = row[pair.companyCode.name];
+    if (rng() < 0.2)
+      row[pair.transaction.name] = fit(
+        pick(
+          rng,
+          FOREIGN_CURRENCIES.filter((c) => c !== own),
+        ),
+        pair.transaction.maxLength,
+      );
+    else row[pair.transaction.name] = own;
+    if (pair.rate && row[pair.transaction.name] === own)
+      row[pair.rate.name] =
+        pair.rate.type === "Edm.Decimal"
+          ? (1).toFixed(decimalScale(pair.rate))
+          : 1;
+  }
+}
+
+// An amount in the company code's currency is the transaction's at the row's rate: the same
+// in the same currency. Without a rate property, a rate of 0.5 to 2 for a foreign one.
+function convertedAmounts(rows: Row[], pair: CurrencyPair, rng: Rng): void {
+  if (!pair.amounts.length) return;
+  for (const row of rows) {
+    const same = row[pair.transaction.name] === row[pair.companyCode.name];
+    const rate = same
+      ? 1
+      : pair.rate
+        ? Number(row[pair.rate.name])
+        : 0.5 + rng() * 1.5;
+    if (!Number.isFinite(rate)) continue;
+    const decimals = currencyDecimals(row[pair.companyCode.name]);
+    for (const [t, c] of pair.amounts) {
+      const n = Number(row[t.name]);
+      if (row[t.name] === null || !Number.isFinite(n)) continue;
+      const value = totalValue(c, n * rate, decimals);
+      if (value !== undefined) row[c.name] = value;
+    }
+  }
+}
+
 // The properties an item takes from its header, as an SAP document's items have them: its
-// currency, company code and plant. The ones both have, that the metadata marks as a
+// currency, exchange rate, company code and plant. The ones both have, that the metadata marks as a
 // currency or that are named like one of those, and that no mock rule sets.
 function fromHeader(
   header: EntityType,
@@ -1689,6 +1806,7 @@ function fromHeader(
       !fk.props.includes(p.name) &&
       !ruleFor(rules, fk.set, p.name) &&
       (measures.currencies.has(p.name) ||
+        (isNumber(p) && isExchangeRate(p.name.toLowerCase())) ||
         (p.type === "Edm.String" &&
           /currency|waers|companycode|bukrs|plant|werks/i.test(p.name))),
   );
@@ -1881,6 +1999,16 @@ function sourceOf(
       )
         return { how: "the sum of its items", from: f.set };
     }
+    const pair = currencyPair(type, rules, set);
+    if (pair?.transaction === prop)
+      return {
+        how: `${pair.companyCode.name}, or another on about 1 row in 5`,
+      };
+    if (pair?.rate === prop)
+      return { how: `1 in ${pair.companyCode.name}, else 0.5 to 2` };
+    const converted = pair?.amounts.find(([, c]) => c === prop);
+    if (converted)
+      return { how: `${converted[0].name} at the row's exchange rate` };
     const flag = flagOf(type, prop);
     if (flag) return { how: `Yes or No, as ${flag.name}` };
     const code = codeOf(type, prop, rules, set);
