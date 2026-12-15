@@ -1484,6 +1484,26 @@ describe("mock data: a document's two currencies", () => {
     assert.equal(how("ExchangeRateDate"), "the row's date");
   });
 
+  it("gives a rate SAP's standard rate type, M", () => {
+    const { rows, how } = keyed(
+      ["Id"],
+      `
+        <Property Name="Id" Type="Edm.Int32" Nullable="false"/>
+        <Property Name="ExchangeRateType" Type="Edm.String" MaxLength="4"/>
+        <Property Name="ExchangeRateTypeName" Type="Edm.String" MaxLength="40"/>
+        <Property Name="Kurst" Type="Edm.String" MaxLength="4"/>`,
+    );
+    for (const r of rows) {
+      assert.equal(r.ExchangeRateType, "M");
+      assert.equal(r.Kurst, "M");
+      assert.equal(
+        r.ExchangeRateTypeName,
+        "Standard translation at average rate",
+      );
+    }
+    assert.equal(how("ExchangeRateType"), "M, the standard rate type");
+  });
+
   it("takes its rates from a fixed list, not the network", (t) => {
     t.mock.method(globalThis, "fetch", () => {
       throw new Error("fetch called");

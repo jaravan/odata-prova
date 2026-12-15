@@ -835,6 +835,15 @@ const STRING_RULES: [RegExp, (c: Ctx) => string, How, "code"?][] = [
     { how: "follows the row's debit or credit and account type" },
   ],
   [
+    // SAP's standard rate type (Kurst), and its text: what an S/4HANA document is posted at
+    /^(exchangeratetype|kurst)(_?(name|text|txt|desc|descr|description))?$/,
+    (c) =>
+      TEXT_SUFFIX.test(c.prop.name.toLowerCase())
+        ? "Standard translation at average rate"
+        : "M",
+    { how: "M, the standard rate type" },
+  ],
+  [
     /^(transactioncode|tcode)$/,
     (c) => c.anchors.documentType().transaction,
     { how: "follows the row's document type" },
