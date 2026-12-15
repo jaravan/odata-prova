@@ -7,3 +7,5 @@ This product includes third-party material:
   MIT License: https://github.com/microsoft/sql-server-samples
 - OData.org sample service metadata (examples/Northwind/metadata.xml,
   examples/TripPin/metadata.xml and test/fixtures/real): https://services.odata.org
+- Euro foreign exchange reference rates (lib/exchange-rates.ts), source: European
+  Central Bank, https://www.ecb.europa.eu/stats/eurofxref/

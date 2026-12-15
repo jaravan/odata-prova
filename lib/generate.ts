@@ -11,9 +11,11 @@
 //     When the foreign key is part of the key (an order's items), the rest of the key counts
 //     up per parent: items 00010, 00020 of one order, 00010 of the next (an item number
 //     counts by 10, as SAP's do; see isItemNumber).
-//   - items agree with their header: they take its currency, company code and plant, and
-//     its total is the sum of theirs, when it's clear which properties those are (see
-//     itemsInherit, headerTotals)
+//   - an SAP document's values agree too: its type, number range and transaction, its
+//     posting key, users, org units, fiscal period, and its currencies at the ECB's rates
+//   - items agree with their header: they take its currency, exchange rate, company code and
+//     plant, and its total is the sum of theirs, when it's clear which properties those are
+//     (see itemsInherit, headerTotals)
 //   - an amount has its currency's decimals: none in JPY, three in KWD (see inCurrency)
 //
 // Values are produced in the store's internal representation (see types.ts).
@@ -29,6 +31,7 @@ import type {
 } from "./model.ts";
 import type { MockRule, MockValue } from "./config.ts";
 import type { MockRules } from "./mock-rules.ts";
+import { EUR_RATES, PEGGED_TO_USD, RATES_DATE } from "./exchange-rates.ts";
 import { own } from "./query.ts";
 import { INTEGER_RANGES, propToInternal } from "./types.ts";
 
@@ -1722,6 +1725,8 @@ function generateData(
     all[set].forEach((row, i) => {
       const rowAnchors =
         anchorsOf.get(row) ?? anchors(rngs[set], i + 1, all[set].length);
+      // Kept for what follows the row's date later (see rateOn)
+      anchorsOf.set(row, rowAnchors);
       for (const prop of Object.values(type.properties)) {
         if (Object.hasOwn(row, prop.name)) continue;
         row[prop.name] = propertyValue({
@@ -1768,10 +1773,10 @@ function generateData(
       copyForeignKey(row, fk, pick(rngs[fk.set], all[fk.principal]));
   }
 
-  // Last, items agree with their header. Generated items take its currency, company code and
-  // plant. Then every generated amount gets its currency's decimals, now that each row has the
-  // currency it keeps; an amount a mock rule sets keeps the rule's value. Then a generated
-  // header totals its items, generated or not (regenerated alone, see Store.regenerate).
+  // Last, items agree with their header. Generated items take its currency, exchange rate,
+  // company code and plant. Then every generated amount gets its currency's decimals, now
+  // that each row has the currency it keeps; an amount a mock rule sets keeps the rule's
+  // value. Then a generated header totals its items, generated or not (regenerated alone, see Store.regenerate).
   // A code's text, where no code list gives it, is the same for the same code: the first
   // row's. Before items take their header's, so they take a pair that agrees.
   for (const set of sets) {
@@ -1795,7 +1800,7 @@ function generateData(
     const pair = currencyPair(typeOf(set), rules, set);
     if (!pair) continue;
     pairs.set(set, pair);
-    foreignCurrencies(all[set], pair, rngs[set]);
+    foreignCurrencies(all[set], pair, rngs[set], anchorsOf);
   }
   const headed = fks.filter((fk) => isKeyPart(model, fk));
   for (const fk of headed)
@@ -1808,7 +1813,7 @@ function generateData(
       for (const { amount, currency } of amounts)
         row[amount.name] = inCurrency(amount, row[amount.name], row[currency]);
     const pair = pairs.get(set);
-    if (pair) convertedAmounts(all[set], pair, rngs[set]);
+    if (pair) convertedAmounts(all[set], pair, rngs[set], anchorsOf);
   }
   for (const fk of headed)
     if (sets.includes(fk.principal)) headerTotals(model, all, fk, rules);
@@ -2004,9 +2009,43 @@ function currencyPair(
   };
 }
 
-// About 1 document in 5 is posted in a foreign currency; the others in their company code's,
-// at the rate 1
-function foreignCurrencies(rows: Row[], pair: CurrencyPair, rng: Rng): void {
+// What 1 EUR is in a currency
+function perEuro(currency: string): number | undefined {
+  const ecb = own(EUR_RATES, currency);
+  if (ecb !== undefined) return ecb;
+  const pegged = own(PEGGED_TO_USD, currency);
+  return pegged === undefined ? undefined : pegged * EUR_RATES.USD;
+}
+
+// What 1 unit of from is in to on a day (ms): a cross rate through the euro, as SAP converts
+// through a base currency, from the ECB's rates of RATES_DATE (see exchange-rates.ts). It
+// drifts by the day, up to 2 % either way, the same on the same day, so documents posted on
+// different days have different rates, as in a ledger. Undefined for a currency neither
+// list knows.
+function rateOn(from: string, to: string, day: number): number | undefined {
+  if (from === to) return 1;
+  const [a, b] = [perEuro(from), perEuro(to)];
+  if (a === undefined || b === undefined) return undefined;
+  const phase = [...from, ...to].reduce((n, ch) => n + ch.charCodeAt(0), 0);
+  const drift = 0.02 * Math.sin(day / DAY / 9 + phase);
+  return (b / a) * (1 + drift);
+}
+
+// A rate as prop holds it: a decimal to its Scale, else six significant digits
+function rateValue(prop: Property, rate: number): PrimitiveValue {
+  if (prop.type === "Edm.Decimal") return rate.toFixed(decimalScale(prop));
+  return Number(rate.toPrecision(6));
+}
+
+// About 1 document in 5 is posted in a foreign currency, at the rate between them on the
+// row's date; the others in their company code's, at the rate 1. A currency with no known
+// rate gets 0.5 to 2.
+function foreignCurrencies(
+  rows: Row[],
+  pair: CurrencyPair,
+  rng: Rng,
+  anchorsOf: Map<Row, Anchors>,
+): void {
   for (const row of rows) {
     const own = row[pair.companyCode.name];
     if (rng() < 0.2)
@@ -2018,25 +2057,36 @@ function foreignCurrencies(rows: Row[], pair: CurrencyPair, rng: Rng): void {
         pair.transaction.maxLength,
       );
     else row[pair.transaction.name] = own;
-    if (pair.rate && row[pair.transaction.name] === own)
-      row[pair.rate.name] =
-        pair.rate.type === "Edm.Decimal"
-          ? (1).toFixed(decimalScale(pair.rate))
-          : 1;
+    if (!pair.rate) continue;
+    const date = anchorsOf.get(row)?.date() ?? DATE_FROM;
+    const rate =
+      rateOn(String(row[pair.transaction.name]), String(own), date) ??
+      0.5 + rng() * 1.5;
+    row[pair.rate.name] = rateValue(pair.rate, rate);
   }
 }
 
 // An amount in the company code's currency is the transaction's at the row's rate: the same
-// in the same currency. Without a rate property, a rate of 0.5 to 2 for a foreign one.
-function convertedAmounts(rows: Row[], pair: CurrencyPair, rng: Rng): void {
+// in the same currency. Without a rate property, the rate between them on the row's date.
+function convertedAmounts(
+  rows: Row[],
+  pair: CurrencyPair,
+  rng: Rng,
+  anchorsOf: Map<Row, Anchors>,
+): void {
   if (!pair.amounts.length) return;
   for (const row of rows) {
-    const same = row[pair.transaction.name] === row[pair.companyCode.name];
-    const rate = same
-      ? 1
-      : pair.rate
-        ? Number(row[pair.rate.name])
-        : 0.5 + rng() * 1.5;
+    const [from, to] = [
+      String(row[pair.transaction.name]),
+      String(row[pair.companyCode.name]),
+    ];
+    const rate =
+      from === to
+        ? 1
+        : pair.rate
+          ? Number(row[pair.rate.name])
+          : (rateOn(from, to, anchorsOf.get(row)?.date() ?? DATE_FROM) ??
+            0.5 + rng() * 1.5);
     if (!Number.isFinite(rate)) continue;
     const decimals = currencyDecimals(row[pair.companyCode.name]);
     for (const [t, c] of pair.amounts) {
@@ -2103,7 +2153,8 @@ function* itemsWithHeader(
 const typeOfSet = (model: Model, set: string) =>
   model.entityTypes[model.entitySets[set].entityType];
 
-// Generated items agree with their header: they take its currency, company code and plant
+// Generated items agree with their header: they take its currency, exchange rate, company
+// code and plant
 // (see fromHeader). A property a mock rule sets keeps the rule's value.
 function itemsInherit(
   model: Model,
@@ -2239,7 +2290,7 @@ function sourceOf(
                   : "a running number",
       };
     }
-    // An item's currency, company code and plant are its header's; a header's total,
+    // An item's currency, exchange rate, company code and plant are its header's; a header's total,
     // the sum of its items
     for (const f of fks) {
       if (!isKeyPart(model, f)) continue;
@@ -2263,7 +2314,9 @@ function sourceOf(
         how: `${pair.companyCode.name}, or another on about 1 row in 5`,
       };
     if (pair?.rate === prop)
-      return { how: `1 in ${pair.companyCode.name}, else 0.5 to 2` };
+      return {
+        how: `1 in ${pair.companyCode.name}, else the ECB's rate of ${RATES_DATE}, within 2 % by date`,
+      };
     const converted = pair?.amounts.find(([, c]) => c === prop);
     if (converted)
       return { how: `${converted[0].name} at the row's exchange rate` };

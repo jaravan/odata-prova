@@ -10,6 +10,7 @@ import type { Row } from "../lib/model.ts";
 import { loadConfig } from "../lib/config.ts";
 import { resolveMockRules } from "../lib/mock-rules.ts";
 import { sourceOf } from "../lib/generate.ts";
+import { EUR_RATES, RATES_DATE } from "../lib/exchange-rates.ts";
 
 const FIXTURES = path.join(import.meta.dirname, "fixtures");
 const NORTHWIND_V4 = path.join(FIXTURES, "real", "NorthwindV4");
@@ -1425,22 +1426,51 @@ describe("mock data: a document's two currencies", () => {
         assert.equal(r.ExchangeRate, "1.00000");
         assert.equal(c, t);
       } else {
+        // The ECB's cross rate through the euro, within 2 % by the row's date
+        const cross =
+          EUR_RATES[r.CompanyCodeCurrency as string] /
+          EUR_RATES[r.TransactionCurrency as string];
+        const rate = Number(r.ExchangeRate);
+        assert.ok(
+          Math.abs(rate / cross - 1) <= 0.021,
+          `${String(r.TransactionCurrency)}->${String(r.CompanyCodeCurrency)} ${rate}, not ${cross}`,
+        );
         // At the rate, to the company code currency's decimals (none in yen)
-        assert.ok(Math.abs(c - t * Number(r.ExchangeRate)) <= 0.5, `${t} ${c}`);
+        assert.ok(Math.abs(c - t * rate) <= 0.5, `${t} ${c}`);
       }
     }
+    // Documents on different days, at different rates
+    const foreign = rows.filter(
+      (r) => r.TransactionCurrency !== r.CompanyCodeCurrency,
+    );
+    assert.ok(new Set(foreign.map((r) => r.ExchangeRate)).size > 1);
     assert.equal(
       how("TransactionCurrency"),
       "CompanyCodeCurrency, or another on about 1 row in 5",
     );
     assert.equal(
       how("ExchangeRate"),
-      "1 in CompanyCodeCurrency, else 0.5 to 2",
+      `1 in CompanyCodeCurrency, else the ECB's rate of ${RATES_DATE}, within 2 % by date`,
     );
     assert.equal(
       how("AmountInCompanyCodeCurrency"),
       "AmountInTransactionCurrency at the row's exchange rate",
     );
+  });
+
+  it("takes its rates from a fixed list, not the network", (t) => {
+    t.mock.method(globalThis, "fetch", () => {
+      throw new Error("fetch called");
+    });
+    const { rows } = keyed(
+      ["Id"],
+      `
+        <Property Name="Id" Type="Edm.Int32" Nullable="false"/>
+        <Property Name="TransactionCurrency" Type="Edm.String" MaxLength="5"/>
+        <Property Name="CompanyCodeCurrency" Type="Edm.String" MaxLength="5"/>
+        <Property Name="ExchangeRate" Type="Edm.Decimal" Precision="9" Scale="5"/>`,
+    );
+    assert.equal(rows.length, 30);
   });
 
   it("leaves a single currency alone", () => {
