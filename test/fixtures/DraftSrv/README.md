@@ -1,7 +1,7 @@
 # DraftSrv
 
-A draft-enabled CAP service, for `test/draft.test.js`: `Books` (draft root) composes
-`Chapters` (draft node) and associates `Authors`, which is not draft-enabled.
+A draft-enabled CAP service, for the draft tests (`test/draft*.test.ts`): `Books` (draft
+root) composes `Chapters` (draft node) and associates `Authors`, which is not draft-enabled.
 
 `metadata.xml` is CAP's output, unmodified, for the model in `cds/`. To regenerate it:
 
