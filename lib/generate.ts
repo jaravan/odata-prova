@@ -792,6 +792,14 @@ const STRING_RULES: [RegExp, (c: Ctx) => string, How, "code"?][] = [
     "code",
   ],
   [
+    // A plant's storage locations, as Best Practices numbers them: 101A and 101B in 1010
+    /(storagelocation|lgort)$/,
+    (c) =>
+      `${c.anchors.location().companyCode.slice(0, 3)}${pick(c.rng, ["A", "B"])}`,
+    { how: "a storage location of the row's plant" },
+    "code",
+  ],
+  [
     // Their names, as Best Practices has them: Company Code 1010, Plant 1010
     /(companycode|bukrs|plant|werks|salesorganization|vkorg|purchasingorganization|ekorg)_?(name|text|txt|desc|descr|description)$/,
     (c) => {
@@ -2254,7 +2262,9 @@ function ruleHow(value: MockValue): string {
         ? JSON.stringify(value.values[0])
         : `one of ${value.values.length} values`;
     case "codes":
-      return `one of ${value.codes.length} codes`;
+      return value.codes.length === 1
+        ? `${JSON.stringify(value.codes[0][0])}, ${value.codes[0][1]}`
+        : `one of ${value.codes.length} codes`;
   }
 }
 
@@ -2290,7 +2300,10 @@ function sourceOf(
   const rule = ruleFor(rules, set, path);
   if (counted && rule?.value.kind === "codes" && type.keys.length === 1)
     return {
-      how: `a row for each of its ${rule.value.codes.length} codes`,
+      how:
+        rule.value.codes.length === 1
+          ? "a row for its one code"
+          : `a row for each of its ${rule.value.codes.length} codes`,
       rule,
       from: rule.builtin ? "built-in" : rule.file,
     };

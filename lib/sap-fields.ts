@@ -45,6 +45,14 @@ const SAP_FIELDS: Record<string, MockWritten> = {
   Material: "TG##",
   MaterialId: "TG##",
   Matnr: "TG##",
+  // Organisation, as Best Practices sets up sales and purchasing (plants and storage
+  // locations follow the row's company code, see generate.ts)
+  DistributionChannel: { "10": "Direct Sales" },
+  Vtweg: { "10": "Direct Sales" },
+  Division: { "00": "Cross-Division" },
+  Spart: { "00": "Cross-Division" },
+  PurchasingGroup: ["001", "002"],
+  Ekgrp: ["001", "002"],
   // Finance: the leading ledger, and Best Practices' chart of accounts and controlling area
   Ledger: "0L",
   SourceLedger: "0L",

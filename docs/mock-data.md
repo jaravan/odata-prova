@@ -8,7 +8,7 @@ The generated rows:
 - **Look plausible:** the property name picks the value, so a `Currency` holds EUR or USD, an `Email` an address, a `City` a city, a `CurrencyName` a name, not its code, a `…Criticality` 0 to 3, an `IsBlockedText` Yes or No as `IsBlocked` is. A percentage (`DiscountPercent`, `Confidence`, `TaxRate`) is 0 to 100, mostly 40 or more, now and then 0 or 100, and a decimal `Ratio` or `Factor` the same of 1. So is a number whose label says percent (`Confidence Level [%]`, `sap:label` or `Common.Label`) or whose unit is (`Measures.Unit` `%`), whatever its name, and a percentage's unit property holds `%`. An `ExchangeRate` or `HourlyRate` isn't one: an exchange rate, a number or a text, is 0.5 to 2, or the real one between a document's two currencies (below). A number with `Validation.Minimum` or `Maximum` keeps within them, whatever its name. A `UI.DataPoint` drawn as progress is 0 to its `TargetValue` (100 without one, or the row's own when it's a path), and one drawn as a rating 0 to its target (5) in steps of 0.5. A deletion or blocked flag (`IsDeleted`, `DeletionIndicator`, `Loekz`, `IsBlocked`, `Sperr`) is set on about 1 row in 10. Where the metadata says which property holds an amount's currency or a quantity's unit (`Measures.ISOCurrency`, `Measures.Unit`, `sap:unit`), that wins over the name.
 - **Number SAP's documents as SAP does:** a purchase order is `4500000001`, a supplier ID `17300001`, by SAP's field names (`PurchaseOrder`, `Ebeln`, `Lifnr`, ...), see [SAP's field names](#saps-field-names).
 - **Agree within a row:**
-  - A row's city, postal code, region, country, currency, language and company code belong together: Walldorf, 69190, Germany, EUR, 1010. Its plant, sales and purchasing organization are its company code, as SAP's Best Practices set them up, and their names say so: `Company Code 1010`, `Plant 1010`.
+  - A row's city, postal code, region, country, currency, language and company code belong together: Walldorf, 69190, Germany, EUR, 1010. Its plant, sales and purchasing organization are its company code, as SAP's Best Practices set them up, and their names say so: `Company Code 1010`, `Plant 1010`. Its storage location is one of the plant's: `101A` or `101B`.
   - Its first and last name, contact name and email addresses belong to one person: Hugo Silva, `hugo.silva@example.com`. A plain `Name` is what its type says: a `City`'s is the row's city, a `Product`'s its product.
   - A user is an ID as SAP has one, not a name: `CreatedByUser` `HSILVA`, with `Hugo Silva` in its `CreatedByUserDescription`. `CreatedBy`, `LastChangedBy` and `Ernam` too.
   - A status and its text agree: `O` and `Open`, `X` and `Cancelled`. A code's text, its `…Name` or `…Text`, is the same in every row with that code: `CompanyCode` 1010 has one `CompanyCodeName`.
@@ -139,22 +139,25 @@ Several services can share rules, and operations, from other `config.json` files
 
 Properties named as SAP names them, in its APIs or by their DDIC names, get numbers in SAP's standard ranges, or its standard values, with no rule, from [lib/sap-fields.ts](../lib/sap-fields.ts):
 
-| Field                | Names                                       | Value        |
-| -------------------- | ------------------------------------------- | ------------ |
-| Purchase order       | `PurchaseOrder`, `PurchaseOrderId`, `Ebeln` | `45########` |
-| Purchase order item  | `PurchaseOrderItem`, `Ebelp`                | `####0`      |
-| Purchase requisition | `PurchaseRequisition`, `Banfn`              | `001#######` |
-| Sales order          | `SalesOrder`, `SalesOrderId`, `Vbeln`       | `000#######` |
-| Sales order item     | `SalesOrderItem`, `Posnr`                   | `#####0`     |
-| Outbound delivery    | `OutboundDelivery`, `DeliveryDocument`      | `008#######` |
-| Billing document     | `BillingDocument`                           | `009#######` |
-| Material document    | `MaterialDocument`, `Mblnr`                 | `49########` |
-| Supplier             | `Supplier`, `SupplierId`, `Lifnr`           | `173#####`   |
-| Customer             | `Customer`, `CustomerId`, `Kunnr`           | `171#####`   |
-| Material             | `Material`, `MaterialId`, `Matnr`           | `TG##`       |
-| Ledger               | `Ledger`, `SourceLedger`, `Rldnr`           | `0L`         |
-| Chart of accounts    | `ChartOfAccounts`, `Ktopl`                  | `YCOA`       |
-| Controlling area     | `ControllingArea`, `Kokrs`                  | `A000`       |
+| Field                | Names                                       | Value               |
+| -------------------- | ------------------------------------------- | ------------------- |
+| Purchase order       | `PurchaseOrder`, `PurchaseOrderId`, `Ebeln` | `45########`        |
+| Purchase order item  | `PurchaseOrderItem`, `Ebelp`                | `####0`             |
+| Purchase requisition | `PurchaseRequisition`, `Banfn`              | `001#######`        |
+| Sales order          | `SalesOrder`, `SalesOrderId`, `Vbeln`       | `000#######`        |
+| Sales order item     | `SalesOrderItem`, `Posnr`                   | `#####0`            |
+| Outbound delivery    | `OutboundDelivery`, `DeliveryDocument`      | `008#######`        |
+| Billing document     | `BillingDocument`                           | `009#######`        |
+| Material document    | `MaterialDocument`, `Mblnr`                 | `49########`        |
+| Supplier             | `Supplier`, `SupplierId`, `Lifnr`           | `173#####`          |
+| Customer             | `Customer`, `CustomerId`, `Kunnr`           | `171#####`          |
+| Material             | `Material`, `MaterialId`, `Matnr`           | `TG##`              |
+| Distribution channel | `DistributionChannel`, `Vtweg`              | `10` Direct Sales   |
+| Division             | `Division`, `Spart`                         | `00` Cross-Division |
+| Purchasing group     | `PurchasingGroup`, `Ekgrp`                  | `001`, `002`        |
+| Ledger               | `Ledger`, `SourceLedger`, `Rldnr`           | `0L`                |
+| Chart of accounts    | `ChartOfAccounts`, `Ktopl`                  | `YCOA`              |
+| Controlling area     | `ControllingArea`, `Kokrs`                  | `A000`              |
 
 A key named `ID`, `Id`, `Number` or `Key` goes by its entity type's name: `A_PurchaseRequisitionType.ID` is a purchase requisition's. They apply only where they fit: a number, or a text of at most 12 characters. A `Supplier` of 80 is a name, and gets one.
 

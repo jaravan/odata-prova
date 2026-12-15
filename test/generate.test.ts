@@ -1360,6 +1360,52 @@ describe("mock data: SAP's finance fields", () => {
   });
 });
 
+describe("mock data: SAP's organisation fields", () => {
+  it("gives sales and purchasing Best Practices' values, and a plant its storage locations", () => {
+    const { rows, how } = keyed(
+      ["Id"],
+      `
+        <Property Name="Id" Type="Edm.Int32" Nullable="false"/>
+        <Property Name="Plant" Type="Edm.String" MaxLength="4"/>
+        <Property Name="StorageLocation" Type="Edm.String" MaxLength="4"/>
+        <Property Name="StorageLocationName" Type="Edm.String" MaxLength="16"/>
+        <Property Name="DistributionChannel" Type="Edm.String" MaxLength="2"/>
+        <Property Name="DistributionChannelName" Type="Edm.String" MaxLength="20"/>
+        <Property Name="Spart" Type="Edm.String" MaxLength="2"/>
+        <Property Name="PurchasingGroup" Type="Edm.String" MaxLength="3"/>`,
+    );
+    for (const r of rows) {
+      assert.match(
+        r.StorageLocation as string,
+        new RegExp(`^${(r.Plant as string).slice(0, 3)}[AB]$`),
+      );
+      assert.notEqual(r.StorageLocationName, r.StorageLocation);
+      assert.equal(r.DistributionChannel, "10");
+      assert.equal(r.DistributionChannelName, "Direct Sales");
+      assert.equal(r.Spart, "00");
+      assert.ok(["001", "002"].includes(r.PurchasingGroup as string));
+    }
+    assert.equal(
+      how("StorageLocation"),
+      "a storage location of the row's plant",
+    );
+    assert.equal(how("DistributionChannel"), '"10", Direct Sales');
+  });
+
+  it("gives a value help of one code one row", () => {
+    const { rows, how } = keyed(
+      ["DistributionChannel"],
+      `
+        <Property Name="DistributionChannel" Type="Edm.String" MaxLength="2" Nullable="false"/>
+        <Property Name="DistributionChannelName" Type="Edm.String" MaxLength="20"/>`,
+    );
+    assert.deepEqual(rows, [
+      { DistributionChannel: "10", DistributionChannelName: "Direct Sales" },
+    ]);
+    assert.equal(how("DistributionChannel"), "a row for its one code");
+  });
+});
+
 describe("mock data: debit and credit", () => {
   it("gives a posting key that fits the side and the account type", () => {
     const { rows, how } = keyed(
