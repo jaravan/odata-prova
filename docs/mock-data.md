@@ -12,6 +12,7 @@ The generated rows:
   - Its first and last name, contact name and email addresses belong to one person: Hugo Silva, `hugo.silva@example.com`. A plain `Name` is what its type says: a `City`'s is the row's city, a `Product`'s its product.
   - A status and its text agree: `O` and `Open`, `X` and `Cancelled`. A code's text, its `…Name` or `…Text`, is the same in every row with that code: `CompanyCode` 1010 has one `CompanyCodeName`.
   - An accounting document's type sets its number range, transaction and reference: a `KR` Vendor Invoice is `1900000001`, posted with `FB60`, and an `SA` G/L posting is `0100000002`, with `FB50`.
+  - A posting key fits its line's debit or credit and account type: `40` debits a G/L account, `31` credits a supplier.
   - A document with a transaction and a company code currency is posted in its company code's on most rows, at an `ExchangeRate` of 1 with equal amounts in both, and in another on about 1 in 5, with `AmountInCompanyCodeCurrency` the `AmountInTransactionCurrency` at its rate.
   - Its material and unit come from one product, and a counted unit has a whole quantity: `5.000 PC`, but `41.650 L`. A price suits the product.
   - An amount has its currency's decimals, as SAP's table `TCURX` has them: `25487.00 JPY`, `25.487 KWD` (in a property whose `Scale` holds three), and two for the rest. Its currency is the property the metadata gives it, or the row's only currency when the amount is named like one (`NetPrice`, `TotalAmount`).

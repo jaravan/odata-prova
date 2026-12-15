@@ -102,6 +102,7 @@ interface Anchors {
   // The row's status of a name (OverallStatus, and its OverallStatusText): one per name
   status(name: string): Status;
   documentType(): DocumentType;
+  posting(): Posting;
 }
 
 // "props of set hold principalProps of principal" (see foreignKeys)
@@ -383,6 +384,25 @@ const DOCUMENT_TYPES: DocumentType[] = [
   reference,
   business,
 }));
+// A journal entry item's side and account: debit (S, Soll) or credit (H, Haben), on a G/L
+// account (S), a customer (D) or a supplier (K), and the posting key they make: 40 and 50 on a
+// G/L account, 01 and 11 on a customer, 21 and 31 on a supplier. G/L lines most often.
+interface Posting {
+  side: { code: string; text: string };
+  account: { code: string; text: string };
+  key: string;
+}
+const SIDES = [
+  { code: "S", text: "Debit" },
+  { code: "H", text: "Credit" },
+];
+const ACCOUNTS = [
+  { code: "S", text: "G/L Account", keys: ["40", "50"] },
+  { code: "S", text: "G/L Account", keys: ["40", "50"] },
+  { code: "S", text: "G/L Account", keys: ["40", "50"] },
+  { code: "D", text: "Customer", keys: ["01", "11"] },
+  { code: "K", text: "Supplier", keys: ["21", "31"] },
+];
 // An accounting document's number (lower case): AccountingDocument, Belnr
 const isAccountingDocument = (name: string) =>
   /^(accountingdocument|belnr)$/.test(name);
@@ -465,6 +485,7 @@ function anchors(rng: Rng, index: number, count: number): Anchors {
   let emails = 0;
   let date: number | undefined;
   let documentType: DocumentType | undefined;
+  let posting: Posting | undefined;
   const statuses = new Map<string, Status>();
   const personOf = () =>
     (person ??= { first: pick(rng, FIRST_NAMES), last: pick(rng, LAST_NAMES) });
@@ -489,6 +510,16 @@ function anchors(rng: Rng, index: number, count: number): Anchors {
       return s;
     },
     documentType: () => (documentType ??= pick(rng, DOCUMENT_TYPES)),
+    posting: () => {
+      if (posting) return posting;
+      const side = int(rng, 2);
+      const { code, text, keys } = pick(rng, ACCOUNTS);
+      return (posting = {
+        side: SIDES[side],
+        account: { code, text },
+        key: keys[side],
+      });
+    },
   };
 }
 
@@ -728,6 +759,28 @@ const STRING_RULES: [RegExp, (c: Ctx) => string, How, "code"?][] = [
         ? c.anchors.documentType().text
         : c.anchors.documentType().code,
     { how: "the row's document type" },
+  ],
+  [
+    // DebitCreditCode S, and its DebitCreditCodeName Debit
+    /^(debitcreditcode|shkzg)(_?(name|text|txt|desc|descr|description))?$/,
+    (c) =>
+      TEXT_SUFFIX.test(c.prop.name.toLowerCase())
+        ? c.anchors.posting().side.text
+        : c.anchors.posting().side.code,
+    { how: "the row's debit or credit" },
+  ],
+  [
+    /^(financialaccounttype|koart)(_?(name|text|txt|desc|descr|description))?$/,
+    (c) =>
+      TEXT_SUFFIX.test(c.prop.name.toLowerCase())
+        ? c.anchors.posting().account.text
+        : c.anchors.posting().account.code,
+    { how: "the row's account type" },
+  ],
+  [
+    /^(postingkey|bschl)$/,
+    (c) => c.anchors.posting().key,
+    { how: "follows the row's debit or credit and account type" },
   ],
   [
     /^(transactioncode|tcode)$/,

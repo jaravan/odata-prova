@@ -1025,6 +1025,47 @@ describe("mock data: document types", () => {
   });
 });
 
+describe("mock data: debit and credit", () => {
+  it("gives a posting key that fits the side and the account type", () => {
+    const { rows, how } = keyed(
+      ["Id"],
+      `
+        <Property Name="Id" Type="Edm.Int32" Nullable="false"/>
+        <Property Name="DebitCreditCode" Type="Edm.String" MaxLength="1"/>
+        <Property Name="DebitCreditCodeName" Type="Edm.String" MaxLength="20"/>
+        <Property Name="FinancialAccountType" Type="Edm.String" MaxLength="1"/>
+        <Property Name="PostingKey" Type="Edm.String" MaxLength="2"/>
+        <Property Name="Bschl" Type="Edm.String" MaxLength="2"/>`,
+    );
+    const KEYS: Record<string, string> = {
+      SS: "40",
+      HS: "50",
+      SD: "01",
+      HD: "11",
+      SK: "21",
+      HK: "31",
+    };
+    for (const r of rows) {
+      const side = r.DebitCreditCode as string;
+      assert.equal(r.DebitCreditCodeName, side === "S" ? "Debit" : "Credit");
+      assert.equal(
+        r.PostingKey,
+        KEYS[side + (r.FinancialAccountType as string)],
+      );
+      assert.equal(r.Bschl, r.PostingKey);
+    }
+    assert.deepEqual([...new Set(rows.map((r) => r.DebitCreditCode))].sort(), [
+      "H",
+      "S",
+    ]);
+    assert.equal(how("DebitCreditCode"), "the row's debit or credit");
+    assert.equal(
+      how("PostingKey"),
+      "follows the row's debit or credit and account type",
+    );
+  });
+});
+
 describe("mock data: a document's two currencies", () => {
   const amount = (name: string, currency: string) => `
         <Property Name="${name}" Type="Edm.Decimal" Precision="23" Scale="3">
