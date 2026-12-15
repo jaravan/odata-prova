@@ -309,7 +309,8 @@ describe("mock data", () => {
     const props = `
         <Property Name="Bukrs" Type="Edm.String" MaxLength="4"/>
         <Property Name="Werks" Type="Edm.String" MaxLength="4"/>
-        <Property Name="Waers" Type="Edm.String" MaxLength="5"/>`;
+        <Property Name="Waers" Type="Edm.String" MaxLength="5"/>
+        <Property Name="Wwert" Type="Edm.Date"/>`;
     fs.writeFileSync(
       path.join(dir, "metadata.xml"),
       `<?xml version="1.0" encoding="utf-8"?>
@@ -348,7 +349,7 @@ describe("mock data", () => {
       assert.ok(items.length > 10);
       for (const i of items) {
         const h = headers.get(i.Ebeln)!;
-        for (const p of ["Bukrs", "Werks", "Waers"])
+        for (const p of ["Bukrs", "Werks", "Waers", "Wwert"])
           assert.equal(
             i[p],
             h[p],
@@ -1456,6 +1457,31 @@ describe("mock data: a document's two currencies", () => {
       how("AmountInCompanyCodeCurrency"),
       "AmountInTransactionCurrency at the row's exchange rate",
     );
+  });
+
+  it("dates a rate as its row, and gives a day one rate", () => {
+    const { rows, how } = keyed(
+      ["Id"],
+      `
+        <Property Name="Id" Type="Edm.Int32" Nullable="false"/>
+        <Property Name="PostingDate" Type="Edm.Date"/>
+        <Property Name="ExchangeRateDate" Type="Edm.Date"/>
+        <Property Name="TransactionCurrency" Type="Edm.String" MaxLength="5"/>
+        <Property Name="CompanyCodeCurrency" Type="Edm.String" MaxLength="5"/>
+        <Property Name="ExchangeRate" Type="Edm.Decimal" Precision="9" Scale="5"/>`,
+    );
+    const rateOf = new Map<string, unknown>();
+    for (const r of rows) {
+      assert.equal(r.ExchangeRateDate, r.PostingDate);
+      const day = [
+        r.ExchangeRateDate,
+        r.TransactionCurrency,
+        r.CompanyCodeCurrency,
+      ].join();
+      if (!rateOf.has(day)) rateOf.set(day, r.ExchangeRate);
+      assert.equal(r.ExchangeRate, rateOf.get(day), day);
+    }
+    assert.equal(how("ExchangeRateDate"), "the row's date");
   });
 
   it("takes its rates from a fixed list, not the network", (t) => {

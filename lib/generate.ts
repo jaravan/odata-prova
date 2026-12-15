@@ -1322,7 +1322,8 @@ const DATE_ROLES: [RegExp, (c: Ctx) => number, How][] = [
     { how: "a birth date" },
   ],
   [
-    /creat|order|document|posting|start|begin|validfrom/,
+    // The exchange rate's date (Wwert) too, the day its rate is of (see rateOn)
+    /creat|order|document|posting|exchangerate|wwert|start|begin|validfrom/,
     (c) => c.anchors.date(),
     { how: "the row's date" },
   ],
@@ -2099,8 +2100,9 @@ function convertedAmounts(
 }
 
 // The properties an item takes from its header, as an SAP document's items have them: its
-// currency, exchange rate, company code and plant. The ones both have, that the metadata marks as a
-// currency or that are named like one of those, and that no mock rule sets.
+// currency, exchange rate and its date, company code and plant. The ones both have, that
+// the metadata marks as a currency or that are named like one of those, and that no mock
+// rule sets.
 function fromHeader(
   header: EntityType,
   item: EntityType,
@@ -2115,6 +2117,7 @@ function fromHeader(
       !ruleFor(rules, fk.set, p.name) &&
       (measures.currencies.has(p.name) ||
         (isNumber(p) && isExchangeRate(p.name.toLowerCase())) ||
+        /^(exchangeratedate|wwert)$/i.test(p.name) ||
         (p.type === "Edm.String" &&
           /currency|waers|companycode|bukrs|plant|werks/i.test(p.name))),
   );
