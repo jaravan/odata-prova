@@ -8,8 +8,8 @@ import { start, send, literally, ORDER, PO_MODEL } from "./helpers.ts";
 import { createApp } from "../lib/app.ts";
 import { SqlitePersistence } from "../lib/sqlite.ts";
 
-// What only the SQLite file has to get right; every kind of write, against it too, is in
-// persistence-flows.test.ts
+// What only the SQLite file has to get right; every kind of write, values and restarts, against
+// it too, are in persistence-flows, persistence-values and persistence-restarts.test.ts
 
 const FIXTURES = path.join(import.meta.dirname, "fixtures");
 

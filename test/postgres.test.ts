@@ -12,8 +12,8 @@ import { PostgresPersistence, isPostgresUrl, redact } from "../lib/postgres.ts";
 import { LostError, StaleError } from "../lib/persistence.ts";
 import type { HttpError } from "../lib/query.ts";
 
-// What only PostgreSQL has to get right; every kind of write, against it too, is in
-// persistence-flows.test.ts. Needs POSTGRES_URL: yarn test:postgres starts one in Docker.
+// What only PostgreSQL has to get right; every kind of write, values and restarts, against it
+// too, are in persistence-flows, persistence-values and persistence-restarts.test.ts. Needs POSTGRES_URL: yarn test:postgres starts one in Docker.
 
 const POSTGRES_URL = process.env.POSTGRES_URL;
 const skip = !POSTGRES_URL && "needs POSTGRES_URL (yarn test:postgres)";

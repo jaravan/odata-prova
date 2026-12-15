@@ -18,7 +18,13 @@ try {
   const url = `postgres://postgres:test@${container.getHost()}:${container.getMappedPort(5432)}/postgres`;
   ({ status } = spawnSync(
     process.execPath,
-    ["--test", "test/persistence-flows.test.ts", "test/postgres.test.ts"],
+    [
+      "--test",
+      "test/persistence-flows.test.ts",
+      "test/persistence-values.test.ts",
+      "test/persistence-restarts.test.ts",
+      "test/postgres.test.ts",
+    ],
     { stdio: "inherit", env: { ...process.env, POSTGRES_URL: url } },
   ));
 } finally {
