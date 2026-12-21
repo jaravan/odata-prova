@@ -5,13 +5,23 @@
 //                       "target": "", "transition": true, "details": [ ...the others ] }
 //   V4  sap-messages: [ { "code": "", "message": "Approved", "numericSeverity": 1 } ]
 //
+// An error message (msg.error) makes the request fail instead: 400, the first error as the
+// error answer's text, the other messages in its details (see errorFrom). A failing request's
+// messages go there too, whatever failed it:
+//
+//   V2  { "error": { "code", "message": { "lang", "value" }, "target",
+//                    "innererror": { "errordetails": [ { "code", "message", "severity", ... } ] } } }
+//   V4  { "error": { "code", "message", "target",
+//                    "details": [ { "code", "message", "@Common.numericSeverity": 3 } ] } }
+//
 // The forms UI5 reads (its ODataMessageParser on V2, the "Server Messages in the OData V4
 // Model" guide on V4). target is sent as the handler writes it: relative to the requested
 // resource, as the client expects it.
 
+import { HttpError } from "./query.ts";
 import type { ODataResponse, ODataVersion } from "./model.ts";
 
-type Severity = "success" | "info" | "warning";
+type Severity = "success" | "info" | "warning" | "error";
 interface Message {
   severity: Severity;
   message: string;
@@ -29,7 +39,12 @@ type Messages = Record<
 >;
 
 // V4's numbers for a severity (Common.numericSeverity)
-const NUMERIC: Record<Severity, number> = { success: 1, info: 2, warning: 3 };
+const NUMERIC: Record<Severity, number> = {
+  success: 1,
+  info: 2,
+  warning: 3,
+  error: 4,
+};
 
 // A request's messages, and the msg that adds to them. A wrong call is the handler's
 // mistake: it throws, and the request answers 500 with what's wrong.
@@ -57,6 +72,7 @@ function messageCollector(): { msg: Messages; list: Message[] } {
       success: add("success"),
       info: add("info"),
       warning: add("warning"),
+      error: add("error"),
     },
     list,
   };
@@ -69,6 +85,40 @@ function headerJson(value: unknown): string {
     /[^\x20-\x7e]/g,
     (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`,
   );
+}
+
+// V2's form of messages, in the sap-message header and an error's errordetails.
+// transition: about this request, not the entity's state, so UI5 keeps it until the app
+// removes it.
+function v2Messages(list: readonly Message[]) {
+  return list.map((m) => ({
+    code: m.code,
+    message: m.message,
+    severity: m.severity,
+    target: m.target ?? "",
+    transition: true,
+  }));
+}
+
+// V4's form of an error's details: the severity as an annotation
+function v4Details(list: readonly Message[]) {
+  return list.map((m) => ({
+    code: m.code,
+    message: m.message,
+    ...(m.target !== undefined && { target: m.target }),
+    "@Common.numericSeverity": NUMERIC[m.severity],
+  }));
+}
+
+// The error a request's messages make it fail with: 400 for its first error message, with
+// the others as details. None without an error message.
+function errorFrom(list: readonly Message[]): HttpError | undefined {
+  const first = list.find((m) => m.severity === "error");
+  if (!first) return undefined;
+  return new HttpError(400, first.message, first.code || undefined, {
+    target: first.target,
+    details: list.filter((m) => m !== first),
+  });
 }
 
 // The response, with the messages in the protocol's header. None: the response as it was.
@@ -91,22 +141,12 @@ function withMessages(
       ),
     };
   else {
-    // The first message, with the others as its details. transition: about this request,
-    // not the entity's state, so UI5 keeps it until the app removes it.
-    const v2 = (m: Message) => ({
-      code: m.code,
-      message: m.message,
-      severity: m.severity,
-      target: m.target ?? "",
-      transition: true,
-    });
-    const [first, ...rest] = list;
-    header = {
-      "sap-message": headerJson({ ...v2(first), details: rest.map(v2) }),
-    };
+    // The first message, with the others as its details
+    const [first, ...rest] = v2Messages(list);
+    header = { "sap-message": headerJson({ ...first, details: rest }) };
   }
   return { ...response, headers: { ...response.headers, ...header } };
 }
 
-export { messageCollector, withMessages };
+export { errorFrom, messageCollector, v2Messages, v4Details, withMessages };
 export type { Message, MessageOptions, Messages };

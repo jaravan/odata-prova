@@ -21,7 +21,12 @@ import { HttpError } from "./query.ts";
 import { propToInternal } from "./types.ts";
 import { checkProperty } from "./writes.ts";
 import { handlerData, type Data } from "./handlers-db.ts";
-import { messageCollector, withMessages, type Messages } from "./messages.ts";
+import {
+  errorFrom,
+  messageCollector,
+  withMessages,
+  type Messages,
+} from "./messages.ts";
 import type {
   Model,
   ODataResponse,
@@ -196,10 +201,19 @@ async function runHandler(
   let result: unknown;
   try {
     result = await Promise.race([running, timeout]);
+  } catch (e) {
+    // fail's error, or the timeout's: with the messages added so far. Any other error is a
+    // mistake in the handler, a 500 whose messages don't matter.
+    if (e instanceof HttpError && !e.details && messages.list.length)
+      e.details = [...messages.list];
+    throw e;
   } finally {
     clearTimeout(timer);
     open = false;
   }
+  // An error message fails the request, as fail does: its changes are undone
+  const failed = errorFrom(messages.list);
+  if (failed) throw failed;
   return withMessages(
     answer(svc, op, result, q, opts, fallback, resultSet),
     svc.protocol.version,

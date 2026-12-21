@@ -4,6 +4,7 @@
 // responses written in v4-payload.ts.
 
 import type { Protocol } from "../protocol.ts";
+import { v4Details } from "../messages.ts";
 import {
   HttpError,
   checkSelect,
@@ -215,8 +216,15 @@ const v4: Protocol = {
       opts,
     );
   },
-  error(status, message, code = errorCode(status)) {
-    return json(status, { error: { code, message } });
+  error(status, message, code = errorCode(status), { target, details } = {}) {
+    return json(status, {
+      error: {
+        code,
+        message,
+        ...(target !== undefined && { target }),
+        ...(details && { details: v4Details(details) }),
+      },
+    });
   },
 };
 

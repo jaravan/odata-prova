@@ -16,6 +16,7 @@ import type {
   Row,
   TypedElement,
 } from "./model.ts";
+import type { ErrorDetails } from "./query.ts";
 
 // A collection's rows after its query options, the count $count asks for, and the next
 // page's URL when server-driven paging leaves rows out
@@ -87,8 +88,14 @@ export interface Protocol extends LiteralSyntax {
     value: PropertyValue,
     opts?: ResponseOptions,
   ): ODataResponse;
-  // code: what a client can branch on, by default the status's (see errorCode in query.ts)
-  error(status: number, message: string, code?: string): ODataResponse;
+  // code: what a client can branch on, by default the status's (see errorCode in query.ts).
+  // target and details: what it's about, and the request's other messages (see messages.ts).
+  error(
+    status: number,
+    message: string,
+    code?: string,
+    more?: ErrorDetails,
+  ): ODataResponse;
   // The query option of a delta link: V4's $deltatoken=..., SAP's V2 !deltatoken='...'
   deltaOption?(token: string): Record<string, string>;
   // What changed in an entity set since a delta token (see delta.ts)

@@ -11,6 +11,7 @@
 //   node = { expand: { <navName>: node }, select?: Set<string>, filter?, orderby?, top?, skip?, count? }
 
 import type { AnyNavigation, EntityType, Model, QueryNode } from "./model.ts";
+import type { Message } from "./messages.ts";
 
 // The error's code, which a client can branch on: by its status, unless a more specific one
 // says what to do about it (see Errors in docs/odata-support.md)
@@ -31,14 +32,29 @@ function errorCode(status: number): string {
   return own(STATUS_CODES, String(status)) ?? `Http${status}`;
 }
 
+// target: what the error is about, as a message's (see messages.ts); details: the request's
+// other messages, which the error answer carries
 class HttpError extends Error {
   status: number;
   code: string;
-  constructor(status: number, message: string, code = errorCode(status)) {
+  target?: string;
+  details?: readonly Message[];
+  constructor(
+    status: number,
+    message: string,
+    code = errorCode(status),
+    { target, details }: ErrorDetails = {},
+  ) {
     super(message);
     this.status = status;
     this.code = code;
+    if (target !== undefined) this.target = target;
+    if (details?.length) this.details = details;
   }
+}
+interface ErrorDetails {
+  target?: string;
+  details?: readonly Message[];
 }
 
 // A resource path decoded but for what a segment or a key needs to keep apart: decodeURI
@@ -293,3 +309,4 @@ export {
   checkFormat,
   rejectUnsupported,
 };
+export type { ErrorDetails };

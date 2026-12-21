@@ -6,7 +6,14 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { start, get, send, batch, type TestServer } from "./helpers.ts";
+import {
+  start,
+  get,
+  send,
+  batch,
+  batchResponses,
+  type TestServer,
+} from "./helpers.ts";
 
 const OPS = path.join(import.meta.dirname, "fixtures", "OperationsV2");
 
@@ -119,5 +126,147 @@ describe("messages: from a handler", () => {
     assert.deepEqual(JSON.parse(header[1]), [
       { code: "", message: "Approved", numericSeverity: 1 },
     ]);
+  });
+});
+
+describe("messages: in an error answer", () => {
+  let s: TestServer | undefined;
+  afterEach(async () => {
+    await s?.close();
+    s = undefined;
+  });
+  const serve = async (handlers: string) =>
+    (s = await start(modelWith({ "handlers.js": handlers })));
+  const status = async (t: TestServer) =>
+    (await get(`${t.v4}/PurchaseOrderSet('4500000001')`)).body.Status;
+
+  it("answers 400 for an error message, with the others as details, and undoes the changes", async () => {
+    const t = await serve(`export default { operations: {
+      ApprovePurchaseOrder({ entity, db, msg }) {
+        db.PurchaseOrderSet.update(entity, { Status: "Approved" });
+        msg.warning("Check the price");
+        msg.error("Supplier is blocked", { target: "Supplier", code: "ZPO/020" });
+        msg.error("Delivery date is in the past", { target: "DeliveryDate" });
+      },
+    } };`);
+
+    const v2 = await send("POST", `${t.v2}/${APPROVE_V2}`);
+    assert.equal(v2.status, 400);
+    assert.equal(v2.headers.get("sap-message"), null);
+    assert.deepEqual(v2.body, {
+      error: {
+        code: "ZPO/020",
+        message: { lang: "en", value: "Supplier is blocked" },
+        target: "Supplier",
+        innererror: {
+          errordetails: [
+            {
+              code: "",
+              message: "Check the price",
+              severity: "warning",
+              target: "",
+              transition: true,
+            },
+            {
+              code: "",
+              message: "Delivery date is in the past",
+              severity: "error",
+              target: "DeliveryDate",
+              transition: true,
+            },
+          ],
+        },
+      },
+    });
+
+    const v4 = await send("POST", `${t.v4}/${APPROVE_V4}`, {});
+    assert.equal(v4.status, 400);
+    assert.deepEqual(v4.body, {
+      error: {
+        code: "ZPO/020",
+        message: "Supplier is blocked",
+        target: "Supplier",
+        details: [
+          {
+            code: "",
+            message: "Check the price",
+            "@Common.numericSeverity": 3,
+          },
+          {
+            code: "",
+            message: "Delivery date is in the past",
+            target: "DeliveryDate",
+            "@Common.numericSeverity": 4,
+          },
+        ],
+      },
+    });
+    assert.equal(await status(t), "Open");
+  });
+
+  it("gives an error message without a code the status's code", async () => {
+    const t = await serve(`export default { operations: {
+      ApprovePurchaseOrder: ({ msg }) => msg.error("Not now"),
+    } };`);
+    const v4 = await send("POST", `${t.v4}/${APPROVE_V4}`, {});
+    assert.deepEqual(v4.body, {
+      error: { code: "BadRequest", message: "Not now" },
+    });
+  });
+
+  it("puts the messages added before fail in its error's details", async () => {
+    const t = await serve(`export default { operations: {
+      ApprovePurchaseOrder({ msg, fail }) {
+        msg.info("Checked the budget");
+        fail(409, "Already approved");
+      },
+    } };`);
+    const v4 = await send("POST", `${t.v4}/${APPROVE_V4}`, {});
+    assert.equal(v4.status, 409);
+    assert.deepEqual(v4.body.error, {
+      code: "Conflict",
+      message: "Already approved",
+      details: [
+        {
+          code: "",
+          message: "Checked the budget",
+          "@Common.numericSeverity": 2,
+        },
+      ],
+    });
+    const v2 = await send("POST", `${t.v2}/${APPROVE_V2}`);
+    assert.equal(v2.status, 409);
+    assert.equal(
+      v2.body.error.innererror.errordetails[0].message,
+      "Checked the budget",
+    );
+  });
+
+  it("puts them in a failed changeset's answer", async () => {
+    const t = await serve(`export default { operations: {
+      ApprovePurchaseOrder({ msg }) {
+        msg.error("Supplier is blocked", { target: "Supplier" });
+      },
+    } };`);
+    const [answer] = batchResponses(
+      (
+        await batch(t.v4, [
+          [
+            {
+              method: "PATCH",
+              url: "PurchaseOrderSet('4500000002')",
+              body: { Status: "Changed" },
+            },
+            { method: "POST", url: APPROVE_V4, body: {} },
+          ],
+        ])
+      ).text,
+    );
+    assert.equal(answer.status, 400);
+    assert.deepEqual(answer.body.error, {
+      code: "BadRequest",
+      message: "Supplier is blocked",
+      target: "Supplier",
+    });
   });
 });

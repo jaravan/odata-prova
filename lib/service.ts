@@ -373,7 +373,7 @@ class ODataService {
     } catch (e) {
       this.store.rollback(mark);
       if (e instanceof HttpError)
-        return this.protocol.error(e.status, e.message, e.code);
+        return this.protocol.error(e.status, e.message, e.code, e);
       // A $search or a $apply nested thousands of levels deep, which a $batch can hold: the
       // parsers recurse once per level, and that's the client's expression, not a bug here
       if (e instanceof RangeError && /call stack/i.test(e.message))
