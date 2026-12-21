@@ -42,6 +42,7 @@ import type { Change, Store } from "./store.ts";
 import type { Queue } from "./queue.ts";
 import { netChanges, type Persistence } from "./persistence.ts";
 import { spend } from "./work.ts";
+import type { Handlers } from "./handlers.ts";
 
 // What an expanded row costs (see work.ts): reading it, its related rows and its JSON are far
 // more than a step of an expression
@@ -64,6 +65,9 @@ export interface ServiceOptions {
   queue: Queue;
   // Saves each outermost commit, if anything does (see persistence.ts)
   persistence?: Persistence;
+  // The model's code for its operations, by name (see handlers.ts); filled in before the
+  // first request
+  handlers?: Handlers;
 }
 
 class ODataService {
@@ -78,6 +82,7 @@ class ODataService {
   pageSize: number;
   queue: Queue;
   persistence: Persistence | undefined;
+  handlers: Handlers;
   deltaTokens = new DeltaTokens();
   operations: OperationView;
   drafts: Drafts;
@@ -94,6 +99,7 @@ class ODataService {
     pageSize = 0,
     queue,
     persistence,
+    handlers = {},
   }: ServiceOptions) {
     this.model = model;
     this.store = store;
@@ -106,6 +112,7 @@ class ODataService {
     this.pageSize = pageSize;
     this.queue = queue;
     this.persistence = persistence;
+    this.handlers = handlers;
     // The operations as this protocol serves them (see operationViews in metadata.ts)
     this.operations = model.operationViews[protocol.version];
     this.drafts = new Drafts(this);

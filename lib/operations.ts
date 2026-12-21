@@ -8,6 +8,7 @@ import { HttpError, decodeUrl, own, splitTopLevel } from "./query.ts";
 import { draftAction } from "./draft.ts";
 import { checkIfMatch, renewETag } from "./etag.ts";
 import { checkProperty } from "./writes.ts";
+import { runHandler } from "./handlers.ts";
 import type {
   EntityType,
   ODataResponse,
@@ -317,6 +318,31 @@ function callOperation(
     svc.store.update(binding.setName, binding.row, values);
     renewETag(svc.store, binding.setName, binding.type, binding.row);
   }
+  // The model's code for it, after the rule, which it sees (see handlers.ts). A V2 import's
+  // key parameters name the entity it acts on, so they're not among its parameters. It may
+  // return any entity of the binding's set, not only the one it's called on.
+  const handler = svc.handlers[op.name];
+  if (handler) {
+    const input = { ...params };
+    if (op.bindsTo) for (const k of op.bindsTo.type.keys) delete input[k];
+    return runHandler(
+      svc,
+      op,
+      handler,
+      binding,
+      input,
+      q,
+      opts,
+      () => operationResult(svc, op, binding, params, q, opts),
+      (rt) =>
+        binding && binding.type.fullName === rt.entityType!.fullName
+          ? {
+              setName: binding.setName,
+              rows: svc.store.rows(binding.setName),
+            }
+          : resultSet(svc, op, undefined, rt.entityType!),
+    );
+  }
   return operationResult(svc, op, binding, params, q, opts);
 }
 
@@ -338,19 +364,7 @@ function operationResult(
     return svc.protocol.operationValue(svc, op, rt, defaultValue(rt), opts);
 
   const type = rt.entityType;
-  let setName: string, rows: readonly Row[];
-  if (binding && binding.type.fullName === type.fullName) {
-    setName = binding.setName;
-    rows = binding.row ? [binding.row] : binding.rows;
-  } else {
-    const found =
-      op.entitySet ||
-      Object.values(svc.model.entitySets).find(
-        (es) => es.entityType === type.fullName,
-      )?.name;
-    rows = found ? svc.store.rows(found) : [];
-    setName = found || type.name; // no entity set of that type: only ever an empty result
-  }
+  const { setName, rows } = resultSet(svc, op, binding, type);
   if (rt.isCollection)
     return svc.collectionResponse(rows, setName, type, q, opts);
   let row: Row | undefined = rows[0];
@@ -366,4 +380,31 @@ function operationResult(
   return svc.protocol.entity(svc, row, setName, type, q, 200, undefined, opts);
 }
 
+// The entity set an operation's entities of type come from, and its rows: the binding's, when
+// it's of that type (Approve returns the order it approves), else the operation's entity set
+// or the type's first
+function resultSet(
+  svc: ODataService,
+  op: Operation,
+  binding: Binding | undefined,
+  type: EntityType,
+): { setName: string; rows: readonly Row[] } {
+  if (binding && binding.type.fullName === type.fullName)
+    return {
+      setName: binding.setName,
+      rows: binding.row ? [binding.row] : binding.rows,
+    };
+  const found =
+    op.entitySet ||
+    Object.values(svc.model.entitySets).find(
+      (es) => es.entityType === type.fullName,
+    )?.name;
+  // No entity set of that type: only ever an empty result
+  return {
+    setName: found || type.name,
+    rows: found ? svc.store.rows(found) : [],
+  };
+}
+
 export { operationImport, boundOperation, callOperation };
+export type { Binding };

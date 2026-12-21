@@ -39,6 +39,7 @@ import { HttpError, decodeUrl, serviceUrlPath } from "./query.ts";
 import { keepLongNumbers } from "./types.ts";
 import v2 from "./protocols/v2.ts";
 import v4 from "./protocols/v4.ts";
+import { loadHandlers, type Handlers } from "./handlers.ts";
 
 const protocols: Record<"v2" | "v4", Protocol> = { v2, v4 };
 
@@ -239,11 +240,21 @@ function createApp({
     v4: model.sourceVersion === "4.0" ? metadataXml : emitV4(model),
   };
 
+  // The model's code for its operations (see handlers.ts): loaded before the first request,
+  // into the object the services share
+  const handlers: Handlers = {};
+  const handlersLoaded = loadHandlers(modelDir, model, log).then((loaded) => {
+    Object.assign(handlers, loaded);
+  });
   // One queue for every service on the store (see queue.ts). With persistence, the saved state
-  // replaces the seeded one first, or the seeded one is saved: requests wait for that.
-  const ready = persistence
-    ? open(persistence, store, log, { reset: persistReset })
-    : Promise.resolve();
+  // replaces the seeded one first, or the seeded one is saved: requests wait for that, and for
+  // the handlers.
+  const ready = Promise.all([
+    persistence
+      ? open(persistence, store, log, { reset: persistReset })
+      : undefined,
+    handlersLoaded,
+  ]).then(() => undefined);
   // A backend several servers share catches the store up with what the others saved, first
   const shared = persistence?.since ? persistence : undefined;
   // Set when the saved state is gone (see LostError): /healthz fails from then on, for a
@@ -281,6 +292,7 @@ function createApp({
         pageSize,
         queue,
         persistence,
+        handlers,
       }),
     );
   }

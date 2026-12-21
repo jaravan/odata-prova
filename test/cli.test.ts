@@ -124,6 +124,26 @@ describe("the odata-prova command", () => {
     );
   });
 
+  it("a handlers file with a mistake: says which, without a stack trace", () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "cli-handlers-"));
+    fs.cpSync(PO_MODEL, dir, { recursive: true });
+    fs.writeFileSync(
+      path.join(dir, "handlers.js"),
+      "export default { operations: { Nope() {} } };",
+    );
+    try {
+      const r = run([dir, "--port", "0"]);
+      assert.equal(r.status, 1);
+      assert.match(
+        r.stderr,
+        /^odata-prova failed to start: cannot load the operation handlers\n.*handlers\.js: operations\.Nope: the model has no operation of that name\./m,
+      );
+      assert.doesNotMatch(r.stderr, /\n\s+at /);
+    } finally {
+      fs.rmSync(dir, { recursive: true });
+    }
+  });
+
   it("a port in use: says to pick another", async () => {
     const taken = net.createServer();
     await new Promise<void>((resolve) => taken.listen(0, resolve));

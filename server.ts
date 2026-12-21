@@ -319,11 +319,19 @@ if (fillers)
     `  ${fillers === 1 ? "1 property uses" : `${fillers} properties use`} filler values: add --explain to see them, and what to put in config.json`,
   );
 
-// The saved state, when there is persistence: requests can't be answered without it
+// The saved state, when there is persistence, and the operation handlers: requests can't be
+// answered without them
 try {
   await ready;
 } catch (err) {
-  exitWithError("cannot load the saved state", err);
+  // A mistake in the handlers file is a config error (see handlers.ts); anything else is the
+  // saved state's
+  exitWithError(
+    (err as { code?: string }).code === "ECONFIG"
+      ? "cannot load the operation handlers"
+      : "cannot load the saved state",
+    err,
+  );
 }
 
 // Express 5 passes listen errors (eg port in use) to callback instead of throwing
