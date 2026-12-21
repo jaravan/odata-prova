@@ -51,7 +51,7 @@ Without a rule, an operation changes no data. A model's optional `config.json` c
 }
 ```
 
-The rule applies on both protocols. An operation or property the model doesn't have is an error at startup. Rules can also come from a shared file, see [extends](mock-data.md#sharing-rules-extends).
+The rule applies on both protocols. It can also answer with [messages](#messages). An operation or property the model doesn't have is an error at startup. Rules can also come from a shared file, see [extends](mock-data.md#sharing-rules-extends).
 
 What a rule changes is a write like any other: rolled back when the request fails, and saved with [`--persist`](persistence.md), even when the operation is a function called with `GET`.
 
@@ -82,6 +82,7 @@ The same handler runs on V2 and V4. A handler can be `async`. Its input:
 | `params`    | The parameters, the same on both protocols. A V2 function import's key parameters aren't in it: they name `entity` |
 | `db`        | The entity sets, to read and change, see below                                                                     |
 | `fail`      | `fail(409, "Already approved")` stops the handler, and the request answers with that status and message            |
+| `msg`       | Adds a message for the user, see [Messages](#messages)                                                             |
 | `operation` | The operation's name                                                                                               |
 
 What it returns is the answer:
@@ -129,3 +130,35 @@ A `config.json` rule for the same operation applies first, and the handler sees 
 
 > [!IMPORTANT]
 > A handlers file is JavaScript that runs inside the server, with the server's rights. Only run a model folder whose code you trust.
+
+## Messages
+
+An operation can answer with SAP messages, which Fiori shows in its message popover, or on a field. A rule sends them with `message`, by severity (`success`, `info`, `warning` or `error`):
+
+```json
+"ApprovePurchaseOrder": {
+  "set": { "Status": "Approved" },
+  "message": { "success": "Order approved" }
+}
+```
+
+A handler sends them with `msg`, and can give each a code and a target:
+
+```js
+ApprovePurchaseOrder({ msg }) {
+  msg.success("Order approved");
+  msg.warning("Delivery date is in the past", { target: "DeliveryDate", code: "ZPO/012" });
+},
+```
+
+`msg.info` and `msg.error` work the same way. The messages are sent as SAP servers send them:
+
+| Answer  | V2                                                               | V4                                                         |
+| ------- | ---------------------------------------------------------------- | ---------------------------------------------------------- |
+| Success | `sap-message` header: the first message, the others in `details` | `sap-messages` header: a list, each with `numericSeverity` |
+| Error   | the error, the others in `error.innererror.errordetails`         | the error, the others in `error.details`                   |
+
+- An error message makes the call fail with `400`, its changes undone. The first error message is the error's text, code and target, and the other messages are its details.
+- After `fail`, or a timeout, the messages added so far are the error's details.
+- A rule's messages come before the handler's.
+- A target is sent as written: write it as the app expects it, relative to the requested resource (`DeliveryDate`).

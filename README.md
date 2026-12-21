@@ -150,7 +150,7 @@ npx odata-prova ./MySrv --persist postgres://user:password@db:5432/mocks
 - **Reads and writes**, with deep insert, links (`@odata.bind`, `$ref`, V2's `$links`) and `$batch` changesets.
 - **Query options**: `$filter`, `$orderby`, `$top`, `$skip`, `$select`, `$expand`, `$count`, `$search`, `$compute`, and V4's `$apply` for grouped and aggregated tables.
 - **Types**: every primitive Edm type, complex and enum types, collections and inheritance.
-- **Actions and functions**, bound and imported, on both protocols, with your own code for them if you need it.
+- **Actions and functions**, bound and imported, on both protocols, with your own code and SAP messages for them if you need them.
 - **What Fiori Elements needs**: drafts (CAP or RAP), ETags, delta links and server-driven paging.
 
 Northwind (V2 and V4) and TripPin load unmodified, every navigation working. The details, and what's rejected: [Supported OData features](docs/odata-support.md).
@@ -168,7 +168,7 @@ For quick UI work inside a single app, the fe-mockserver is still simpler.
 - [Supported OData features](docs/odata-support.md): types, query options, and what's rejected
 - [Keeping the data](docs/persistence.md): a SQLite file or PostgreSQL, Docker volumes, replicas
 - [Recipes](docs/recipes.md): curl, Docker, Docker Compose and CI commands
-- [Actions and functions](docs/operations.md): how operations answer, the V2/V4 mapping, and `config.json` rules
+- [Actions and functions](docs/operations.md): how operations answer, the V2/V4 mapping, `config.json` rules, your own code and messages
 - [Architecture](docs/architecture.md): how it's built, using it in code, planned improvements, and the specs it follows
 - [Releases](https://github.com/jaravan/odata-prova/releases): what changed in each version, and what to check when upgrading
 
