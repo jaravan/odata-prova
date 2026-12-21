@@ -20,6 +20,7 @@ import { suggest } from "./mock-rules.ts";
 import { HttpError } from "./query.ts";
 import { propToInternal } from "./types.ts";
 import { checkProperty } from "./writes.ts";
+import { handlerData, type Data } from "./handlers-db.ts";
 import type {
   Model,
   ODataResponse,
@@ -48,6 +49,8 @@ interface HandlerInput {
   operation: string;
   entity?: Row;
   params: Record<string, PropertyValue>;
+  // The model's entity sets, to read and change (see handlers-db.ts)
+  db: Data;
   fail(status: number, message: string): never;
 }
 type Handler = (input: HandlerInput) => unknown;
@@ -153,10 +156,14 @@ async function runHandler(
     rows: readonly Row[];
   },
 ): Promise<ODataResponse> {
+  // db works while the request runs: not after it has answered, which a handler still
+  // running after a timeout would otherwise change data outside of
+  let open = true;
   const input: HandlerInput = {
     operation: op.name,
     entity: binding?.row && structuredClone(binding.row),
     params: { ...params },
+    db: handlerData(svc, () => open),
     fail,
   };
   let timer: NodeJS.Timeout | undefined;
@@ -172,14 +179,21 @@ async function runHandler(
       timeoutMs,
     );
   });
+  const running = Promise.resolve().then(() => handler(input));
+  // A handler that fails after its request has answered (after a timeout) has no one to
+  // tell but the log: unawaited, its failure would stop the server
+  running.catch((e: unknown) => {
+    if (!open)
+      svc.log(
+        `${op.name}'s handler, after its request answered: ${(e as Error)?.message ?? String(e)}`,
+      );
+  });
   let result: unknown;
   try {
-    result = await Promise.race([
-      Promise.resolve().then(() => handler(input)),
-      timeout,
-    ]);
+    result = await Promise.race([running, timeout]);
   } finally {
     clearTimeout(timer);
+    open = false;
   }
   if (result === undefined) return fallback();
 

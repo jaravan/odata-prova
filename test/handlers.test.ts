@@ -242,3 +242,133 @@ describe("operation handlers: loading", () => {
     );
   });
 });
+
+describe("operation handlers: the data", () => {
+  let s: TestServer | undefined;
+  let logs: string[] = [];
+  afterEach(async () => {
+    await s?.close();
+    s = undefined;
+    logs = [];
+    setHandlerTimeout(10_000);
+  });
+  const serve = async (handlers: string) => {
+    s = await start(modelWith(OPS, { "handlers.js": handlers }), {
+      log: (line) => logs.push(line),
+    });
+    return s;
+  };
+  const ids = (body: { value: { PurchaseOrderId: string }[] }) =>
+    body.value.map((o) => o.PurchaseOrderId);
+
+  it("reads entities by key, all of them, or those a test keeps, as copies", async () => {
+    const t = await serve(`export default { operations: {
+      GetOpenOrders({ db, fail }) {
+        const one = db.PurchaseOrderSet.find("4500000001");
+        const same = db.PurchaseOrderSet.find({ PurchaseOrderId: "4500000001" });
+        if (one.Status !== "Open" || same.Status !== "Open") fail(500, "find");
+        if (db.PurchaseOrderSet.find("nope") !== undefined) fail(500, "find nope");
+        if (db.PurchaseOrderSet.all().length !== 2) fail(500, "all");
+        one.Status = "Changed";
+        return db.PurchaseOrderSet.where((o) => o.Status === "Open");
+      },
+    } };`);
+    const r = await get(`${t.v4}/GetOpenOrders()`);
+    assert.equal(r.status, 200, JSON.stringify(r.body));
+    assert.deepEqual(ids(r.body), ["4500000001"]);
+  });
+
+  it("inserts, updates and removes, as OData requests do, and answers with them", async () => {
+    const t = await serve(`export default { operations: {
+      ApprovePurchaseOrder({ entity, db }) {
+        db.PurchaseOrderSet.update(entity, { Status: "Approved" });
+        // No key: the number after the highest, as a create's
+        const copy = db.PurchaseOrderSet.insert({ Status: "Copy", Amount: "1.00" });
+        db.PurchaseOrderSet.remove("4500000002");
+        return copy;
+      },
+    } };`);
+    const r = await send("POST", `${t.v4}/${APPROVE_V4}`, {});
+    assert.equal(r.status, 200, JSON.stringify(r.body));
+    assert.equal(r.body.PurchaseOrderId, "4500000003");
+    assert.equal(r.body.Status, "Copy");
+    const all = (await get(`${t.v4}/PurchaseOrderSet?$orderby=PurchaseOrderId`))
+      .body;
+    assert.deepEqual(ids(all), ["4500000001", "4500000003"]);
+    assert.equal(all.value[0].Status, "Approved");
+  });
+
+  it("undoes its changes when the handler fails", async () => {
+    const t = await serve(`export default { operations: {
+      ApprovePurchaseOrder({ entity, db, fail }) {
+        db.PurchaseOrderSet.update(entity, { Status: "Approved" });
+        db.PurchaseOrderSet.insert({ Status: "Copy" });
+        fail(409, "No");
+      },
+    } };`);
+    assert.equal((await send("POST", `${t.v4}/${APPROVE_V4}`, {})).status, 409);
+    const all = (await get(`${t.v4}/PurchaseOrderSet`)).body;
+    assert.deepEqual(ids(all), ["4500000001", "4500000002"]);
+    assert.equal(all.value[0].Status, "Open");
+  });
+
+  it("answers a refused write with its own status, as an OData request gets it", async () => {
+    const t = await serve(`export default { operations: {
+      ApprovePurchaseOrder: ({ db }) => { db.PurchaseOrderSet.insert({ PurchaseOrderId: "4500000002" }); },
+      GetOpenOrders: ({ db }) => { db.PurchaseOrderSet.update("nope", { Status: "x" }); },
+      GetTotals: ({ db }) => { db.PurchaseOrderSet.insert({ Amount: "much" }); },
+    } };`);
+    assert.equal((await send("POST", `${t.v4}/${APPROVE_V4}`, {})).status, 409);
+    assert.equal((await get(`${t.v4}/GetOpenOrders()`)).status, 404);
+    assert.equal((await get(`${t.v4}/GetTotals()`)).status, 400);
+  });
+
+  it("names an entity set that isn't there, with the closest one", async () => {
+    const t = await serve(`export default { operations: {
+      ReleaseAll: ({ db }) => { db.PurchaseOrderSett.all(); },
+    } };`);
+    const r = await send("POST", `${t.v4}/ReleaseAll`, {});
+    assert.equal(r.status, 500);
+    assert.match(
+      r.body.error.message,
+      /db\.PurchaseOrderSett: the model has no entity set of that name\. Did you mean "PurchaseOrderSet"\?/,
+    );
+  });
+
+  it("saves its changes with --persist, as any write's", async () => {
+    const dir = modelWith(OPS, {
+      "handlers.js": `export default { operations: {
+        ApprovePurchaseOrder({ entity, db }) {
+          db.PurchaseOrderSet.update(entity, { Status: "Approved" });
+        },
+      } };`,
+    });
+    const persist = path.join(dir, "state.db");
+    s = await start(dir, { persist });
+    assert.equal((await send("POST", `${s.v4}/${APPROVE_V4}`, {})).status, 200);
+    await s.close();
+    s = await start(dir, { persist });
+    assert.equal((await get(`${s.v4}/${ORDER}`)).body.Status, "Approved");
+  });
+
+  it("refuses a write after its request has answered, and logs it", async () => {
+    setHandlerTimeout(50);
+    const t = await serve(`export default { operations: {
+      async ApprovePurchaseOrder({ entity, db }) {
+        await new Promise((resolve) => setTimeout(resolve, 150));
+        db.PurchaseOrderSet.update(entity, { Status: "Late" });
+      },
+    } };`);
+    assert.equal((await send("POST", `${t.v4}/${APPROVE_V4}`, {})).status, 504);
+    await new Promise((resolve) => setTimeout(resolve, 250));
+    assert.equal((await get(`${t.v4}/${ORDER}`)).body.Status, "Open");
+    assert.ok(
+      logs.some((line) =>
+        /ApprovePurchaseOrder's handler, after its request answered: db\.PurchaseOrderSet\.update: the request has already answered/.test(
+          line,
+        ),
+      ),
+      logs.join("\n"),
+    );
+  });
+});
