@@ -74,7 +74,7 @@ function handle(
   query: Record<string, unknown>,
   body: unknown,
   headers: RequestHeaders,
-): ODataResponse {
+): ODataResponse | Promise<ODataResponse> {
   // Both decoded alike: a service path is encoded for the URLs it goes in
   const root = decodeUrl(svc.servicePath);
   if (!path.startsWith(root)) throw new HttpError(404, `Not found: ${path}`);

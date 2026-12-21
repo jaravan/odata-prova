@@ -357,11 +357,12 @@ class ODataService {
     headers: RequestHeaders = {},
   ): Promise<ODataResponse> {
     // Each request is a transaction: an error leaves the store as it found it, whatever
-    // the request had changed before it failed
+    // the request had changed before it failed. An operation may answer later (a promise):
+    // awaited here, so its failure is caught and rolled back as a thrown error is.
     const mark = this.store.begin();
     let response: ODataResponse;
     try {
-      response = handle(this, method, path, query, body, headers);
+      response = await handle(this, method, path, query, body, headers);
     } catch (e) {
       this.store.rollback(mark);
       if (e instanceof HttpError)

@@ -239,7 +239,8 @@ function checkNullable(
 // bindsTo gets its entity from the key parameters instead. Logs the call, applies the
 // model's rule for the operation if any, and answers per operationResult. An If-Match
 // header is checked against the entity's ETag, but none is required, even in strict mode
-// (see etag.ts).
+// (see etag.ts). The answer may be a promise, for code that runs the operation and may be
+// async; the request awaits it in its turn (see execute in service.ts).
 function callOperation(
   svc: ODataService,
   method: string,
@@ -251,7 +252,7 @@ function callOperation(
   q: QueryNode,
   opts: ResponseOptions,
   headers: RequestHeaders,
-): ODataResponse {
+): ODataResponse | Promise<ODataResponse> {
   op = overloaded(svc, op, paramText, query);
   // Checked before the operation runs: an action's changes would stay otherwise
   const rt = op.returnType;
