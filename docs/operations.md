@@ -118,7 +118,12 @@ A return value that doesn't fit the return type is a `500` that says what's wron
 - Any other error the handler throws answers `500`, with its message.
 - A handler that runs longer than 10 seconds answers `504`, so it can't hold up the requests waiting behind it.
 
-In each case, the request's changes are undone: the handler's, and the rule's. A handler's changes are a write like any other otherwise: saved with [`--persist`](persistence.md).
+In each case, the request's changes are undone: the handler's and the rule's, and in a `$batch` changeset, the whole changeset's. When the handler succeeds, its changes are saved with [`--persist`](persistence.md), as any write is.
+
+Two limits:
+
+- Only changes made through `db` are undone. Anything else a handler does, such as writing a file or calling another service, stays done, also when its request fails or times out.
+- The server answers one request at a time, so a slow handler delays every request behind it. With [replicas on PostgreSQL](persistence.md#in-postgresql-with-replicas), it also holds the database's lock until it finishes: another server's write waits for it, and answers `503` after 5 seconds.
 
 A `config.json` rule for the same operation applies first, and the handler sees its values in `entity`.
 

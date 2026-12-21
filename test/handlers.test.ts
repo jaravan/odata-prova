@@ -8,7 +8,14 @@ import os from "node:os";
 import path from "node:path";
 import { createApp } from "../lib/app.ts";
 import { setHandlerTimeout } from "../lib/handlers.ts";
-import { start, get, send, type TestServer } from "./helpers.ts";
+import {
+  start,
+  get,
+  send,
+  batch,
+  batchResponses,
+  type TestServer,
+} from "./helpers.ts";
 
 const FIXTURES = path.join(import.meta.dirname, "fixtures");
 const OPS = path.join(FIXTURES, "OperationsV2");
@@ -370,5 +377,60 @@ describe("operation handlers: the data", () => {
       ),
       logs.join("\n"),
     );
+  });
+});
+
+describe("operation handlers: in a $batch changeset", () => {
+  let s: TestServer | undefined;
+  afterEach(async () => {
+    await s?.close();
+    s = undefined;
+  });
+
+  it("succeeds or fails with the whole changeset, after an await", async () => {
+    const t = (s = await start(
+      modelWith(OPS, {
+        "handlers.js": `export default { operations: {
+          async ApprovePurchaseOrder({ entity, db, fail }) {
+            await new Promise((resolve) => setTimeout(resolve, 10));
+            db.PurchaseOrderSet.update(entity, { Status: "Approved" });
+            // The changeset's PATCH before it decides
+            if (db.PurchaseOrderSet.find("4500000002").Status === "Fail")
+              fail(409, "Not now");
+          },
+        } };`,
+      }),
+    ));
+    const changeset = (status: string) => [
+      {
+        method: "PATCH",
+        url: "PurchaseOrderSet('4500000002')",
+        body: { Status: status },
+      },
+      { method: "POST", url: APPROVE_V4, body: {} },
+    ];
+    const statuses = async () =>
+      (
+        await get(`${t.v4}/PurchaseOrderSet?$orderby=PurchaseOrderId`)
+      ).body.value.map((o: { Status: string }) => o.Status);
+
+    // Failing: one error for the changeset, and nothing of it kept, the PATCH before the
+    // handler included
+    const failed = batchResponses(
+      (await batch(t.v4, [changeset("Fail")])).text,
+    );
+    assert.equal(failed.length, 1);
+    assert.equal(failed[0].status, 409);
+    assert.deepEqual(await statuses(), ["Open", "Approved"]);
+
+    // Succeeding: both kept (a V4 PATCH answers 204, with no body)
+    const done = batchResponses(
+      (await batch(t.v4, [changeset("Changed")])).text,
+    );
+    assert.deepEqual(
+      done.map((r) => r.status),
+      [204, 200],
+    );
+    assert.deepEqual(await statuses(), ["Approved", "Changed"]);
   });
 });
