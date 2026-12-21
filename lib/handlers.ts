@@ -21,6 +21,7 @@ import { HttpError } from "./query.ts";
 import { propToInternal } from "./types.ts";
 import { checkProperty } from "./writes.ts";
 import { handlerData, type Data } from "./handlers-db.ts";
+import { messageCollector, withMessages, type Messages } from "./messages.ts";
 import type {
   Model,
   ODataResponse,
@@ -44,7 +45,8 @@ function setHandlerTimeout(ms: number): void {
 
 // What a handler gets. entity is a copy of the entity it's called on: changing it changes no
 // data. params are its parameters, the same on V2 and V4 (without a V2 import's key
-// parameters, which name entity). fail answers with an error status instead.
+// parameters, which name entity). fail answers with an error status instead. msg adds a
+// message for the user, sent with the answer (see messages.ts).
 interface HandlerInput {
   operation: string;
   entity?: Row;
@@ -52,6 +54,7 @@ interface HandlerInput {
   // The model's entity sets, to read and change (see handlers-db.ts)
   db: Data;
   fail(status: number, message: string): never;
+  msg: Messages;
 }
 type Handler = (input: HandlerInput) => unknown;
 type Handlers = Record<string, Handler>;
@@ -159,12 +162,14 @@ async function runHandler(
   // db works while the request runs: not after it has answered, which a handler still
   // running after a timeout would otherwise change data outside of
   let open = true;
+  const messages = messageCollector();
   const input: HandlerInput = {
     operation: op.name,
     entity: binding?.row && structuredClone(binding.row),
     params: { ...params },
     db: handlerData(svc, () => open),
     fail,
+    msg: messages.msg,
   };
   let timer: NodeJS.Timeout | undefined;
   const timeout = new Promise<never>((_, reject) => {
@@ -195,6 +200,26 @@ async function runHandler(
     clearTimeout(timer);
     open = false;
   }
+  return withMessages(
+    answer(svc, op, result, q, opts, fallback, resultSet),
+    svc.protocol.version,
+    messages.list,
+  );
+}
+
+// The answer for what a handler returned (see runHandler)
+function answer(
+  svc: ODataService,
+  op: Operation,
+  result: unknown,
+  q: QueryNode,
+  opts: ResponseOptions,
+  fallback: () => ODataResponse,
+  resultSet: (type: NonNullable<Operation["returnType"]>) => {
+    setName: string;
+    rows: readonly Row[];
+  },
+): ODataResponse {
   if (result === undefined) return fallback();
 
   const rt = op.returnType;
