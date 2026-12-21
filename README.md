@@ -24,7 +24,7 @@ Where it helps:
 - **Moving from V2 to V4:** one `metadata.xml` serves both, side by side on the same data.
 - **In demos:** data you choose, for people without access to the system.
 
-It's not a backend: there's no business logic beyond required values and `config.json` rules. Writes last until a restart, unless you [keep them in a file](#keeping-the-data).
+It's not a backend: there's no business logic beyond required values, `config.json` rules and the code you write for an operation. Writes last until a restart, unless you [keep them in a file](#keeping-the-data).
 
 ## Requirements
 
@@ -69,6 +69,7 @@ MySrv/
   annotations/         # optional, annotation files merged into $metadata, such as the service's VAN file
     MySrv_VAN.xml      # any name: every *.xml is merged
   config.json          # optional, mock data rules and what operations change (see docs/mock-data.md, docs/operations.md)
+  handlers.js          # optional, code that runs an action or function (see docs/operations.md)
 ```
 
 The folder name becomes the service name: `/odata/v2/MySrv/` and `/odata/v4/MySrv/`.
@@ -149,7 +150,7 @@ npx odata-prova ./MySrv --persist postgres://user:password@db:5432/mocks
 - **Reads and writes**, with deep insert, links (`@odata.bind`, `$ref`, V2's `$links`) and `$batch` changesets.
 - **Query options**: `$filter`, `$orderby`, `$top`, `$skip`, `$select`, `$expand`, `$count`, `$search`, `$compute`, and V4's `$apply` for grouped and aggregated tables.
 - **Types**: every primitive Edm type, complex and enum types, collections and inheritance.
-- **Actions and functions**, bound and imported, on both protocols.
+- **Actions and functions**, bound and imported, on both protocols, with your own code for them if you need it.
 - **What Fiori Elements needs**: drafts (CAP or RAP), ETags, delta links and server-driven paging.
 
 Northwind (V2 and V4) and TripPin load unmodified, every navigation working. The details, and what's rejected: [Supported OData features](docs/odata-support.md).
