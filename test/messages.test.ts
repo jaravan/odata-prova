@@ -270,3 +270,118 @@ describe("messages: in an error answer", () => {
     });
   });
 });
+
+describe("messages: from a config.json rule", () => {
+  let s: TestServer | undefined;
+  afterEach(async () => {
+    await s?.close();
+    s = undefined;
+  });
+  const config = (operations: object) =>
+    JSON.stringify({ operations }, null, 2);
+
+  it("answers with the rule's messages, on both protocols, with no code", async () => {
+    const t = (s = await start(
+      modelWith({
+        "config.json": config({
+          ApprovePurchaseOrder: {
+            set: { Status: "Approved" },
+            message: { success: "Order approved", info: "Mail sent" },
+          },
+          GetStatusText: { message: { warning: "Texts are in English" } },
+        }),
+      }),
+    ));
+    const v2 = await send("POST", `${t.v2}/${APPROVE_V2}`);
+    assert.equal(v2.status, 200);
+    const header = JSON.parse(v2.headers.get("sap-message")!);
+    assert.equal(header.message, "Order approved");
+    assert.equal(header.details[0].message, "Mail sent");
+    assert.equal(v2.body.d.Status, "Approved");
+
+    const v4 = await get(`${t.v4}/GetStatusText(Status='Open')`);
+    assert.deepEqual(JSON.parse(v4.headers.get("sap-messages")!), [
+      { code: "", message: "Texts are in English", numericSeverity: 3 },
+    ]);
+  });
+
+  it("sends the rule's messages before the handler's", async () => {
+    const t = (s = await start(
+      modelWith({
+        "config.json": config({
+          ApprovePurchaseOrder: { message: { success: "Order approved" } },
+        }),
+        "handlers.js": `export default { operations: {
+          ApprovePurchaseOrder: ({ msg }) => msg.info("Mail sent"),
+        } };`,
+      }),
+    ));
+    const v4 = await send("POST", `${t.v4}/${APPROVE_V4}`, {});
+    assert.deepEqual(
+      JSON.parse(v4.headers.get("sap-messages")!).map(
+        (m: { message: string }) => m.message,
+      ),
+      ["Order approved", "Mail sent"],
+    );
+  });
+
+  it("fails with 400 for an error message, undoing the rule's change", async () => {
+    const t = (s = await start(
+      modelWith({
+        "config.json": config({
+          ApprovePurchaseOrder: {
+            set: { Status: "Approved" },
+            message: { error: "Supplier is blocked", info: "Try again later" },
+          },
+        }),
+      }),
+    ));
+    const v4 = await send("POST", `${t.v4}/${APPROVE_V4}`, {});
+    assert.equal(v4.status, 400);
+    assert.deepEqual(v4.body.error, {
+      code: "BadRequest",
+      message: "Supplier is blocked",
+      details: [
+        { code: "", message: "Try again later", "@Common.numericSeverity": 2 },
+      ],
+    });
+    const order = await get(`${t.v4}/PurchaseOrderSet('4500000001')`);
+    assert.equal(order.body.Status, "Open");
+  });
+
+  it("stops the start for a rule it can't use, saying what's wrong", async () => {
+    const fails = (operations: object, expected: RegExp) =>
+      assert.rejects(
+        start(modelWith({ "config.json": config(operations) })),
+        expected,
+      );
+    await fails(
+      { ApprovePurchaseOrder: { message: { succes: "Approved" } } },
+      /operations\.ApprovePurchaseOrder\.message\.succes: a severity is success, info, warning, error/,
+    );
+    await fails(
+      { ApprovePurchaseOrder: { message: { success: "" } } },
+      /operations\.ApprovePurchaseOrder\.message\.success: the text is a string, not empty/,
+    );
+    await fails(
+      { ApprovePurchaseOrder: { message: "Approved" } },
+      /operations\.ApprovePurchaseOrder\.message: an object of texts by severity/,
+    );
+    await fails(
+      { ApprovePurchaseOrder: { mesage: { success: "Approved" } } },
+      /operations\.ApprovePurchaseOrder\.mesage: a rule has set and message/,
+    );
+    await fails(
+      { ApprovePurchaseOrders: { message: { success: "Approved" } } },
+      /operations\.ApprovePurchaseOrders: the model has no operation of that name\. Did you mean "ApprovePurchaseOrder"\?/,
+    );
+    await fails(
+      { GetStatusText: { set: { Status: "x" } } },
+      /operations\.GetStatusText: no operation of that name acts on an entity, which set changes/,
+    );
+    await fails(
+      { ApprovePurchaseOrder: true },
+      /operations\.ApprovePurchaseOrder: a rule is an object/,
+    );
+  });
+});

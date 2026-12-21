@@ -26,7 +26,7 @@ import { SqlitePersistence } from "./sqlite.ts";
 import { PostgresPersistence, isPostgresUrl } from "./postgres.ts";
 import type { Protocol, Rules } from "./protocol.ts";
 import { configError, loadConfig, type Config } from "./config.ts";
-import { resolveMockRules } from "./mock-rules.ts";
+import { resolveMockRules, suggest } from "./mock-rules.ts";
 import { liveRules } from "./live-rules.ts";
 import type { Model, ODataResponse } from "./model.ts";
 import { createBatchHandler } from "./batch.ts";
@@ -40,6 +40,7 @@ import { keepLongNumbers } from "./types.ts";
 import v2 from "./protocols/v2.ts";
 import v4 from "./protocols/v4.ts";
 import { loadHandlers, type Handlers } from "./handlers.ts";
+import { ruleMessages } from "./messages.ts";
 
 const protocols: Record<"v2" | "v4", Protocol> = { v2, v4 };
 
@@ -69,21 +70,43 @@ function findModelDir(dir: string): string {
 }
 
 // config.json's operations (see config.ts): { "<Name>": { "set": { "<Prop>": value } } } sets
-// properties on the entity an operation acts on (Approve sets Status to Approved).
+// properties on the entity an operation acts on (Approve sets Status to Approved), and
+// "message": { "success": "Approved" } answers with messages (see messages.ts).
 // Validated at startup, so a typo fails there instead of never applying.
 function operationRules(model: Model, config: Config): Rules {
-  const rules = config.operations;
+  const rules: Rules = {};
   const views = Object.values(model.operationViews);
-  for (const [name, { file, ...rule }] of Object.entries(rules)) {
-    // The entity type the operation acts on, from whichever protocol has it
-    const type = views
+  for (const [name, { file, ...rule }] of Object.entries(config.operations)) {
+    const where = `${file}: operations.${name}`;
+    for (const key of Object.keys(rule))
+      if (key !== "set" && key !== "message")
+        throw configError(`${where}.${key}: a rule has set and message`);
+    const ops = views
       .flatMap((v) => [...v.bound, ...Object.values(v.imports)])
-      .filter((op) => op.name === name)
+      .filter((op) => op.name === name);
+    if (!ops.length)
+      throw configError(
+        `${where}: the model has no operation of that name.${suggest(
+          name,
+          views.flatMap((v) =>
+            [...v.bound, ...Object.values(v.imports)].map((op) => op.name),
+          ),
+        )}`,
+      );
+    rules[name] = {
+      set: rule.set,
+      ...(rule.message !== undefined && {
+        messages: ruleMessages(rule.message, `${where}.message`),
+      }),
+    };
+    if (!rule.set) continue;
+    // The entity type the operation acts on, from whichever protocol has it
+    const type = ops
       .map((op) => op.binding?.entityType || op.bindsTo?.type)
       .find(Boolean);
     if (!type)
       throw configError(
-        `${file}: operations.${name}: no operation of that name acts on an entity`,
+        `${where}: no operation of that name acts on an entity, which set changes`,
       );
     for (const prop of Object.keys(rule.set || {}))
       if (!type.properties[prop])
@@ -95,9 +118,7 @@ function operationRules(model: Model, config: Config): Rules {
           `${file}: operations.${name}.set: ${prop} is a key of ${type.name}, which an operation can't change`,
         );
   }
-  return Object.fromEntries(
-    Object.entries(rules).map(([name, { set }]) => [name, { set }]),
-  );
+  return rules;
 }
 
 // The method a request stands for. HEAD is GET without a body (Node drops the body itself):

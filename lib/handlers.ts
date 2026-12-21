@@ -25,6 +25,7 @@ import {
   errorFrom,
   messageCollector,
   withMessages,
+  type Message,
   type Messages,
 } from "./messages.ts";
 import type {
@@ -156,6 +157,8 @@ async function runHandler(
   handler: Handler,
   binding: Binding | undefined,
   params: Record<string, PropertyValue>,
+  // The rule's messages, which the handler's follow
+  first: readonly Message[],
   q: QueryNode,
   opts: ResponseOptions,
   fallback: () => ODataResponse,
@@ -167,7 +170,7 @@ async function runHandler(
   // db works while the request runs: not after it has answered, which a handler still
   // running after a timeout would otherwise change data outside of
   let open = true;
-  const messages = messageCollector();
+  const messages = messageCollector(first);
   const input: HandlerInput = {
     operation: op.name,
     entity: binding?.row && structuredClone(binding.row),

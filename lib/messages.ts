@@ -18,6 +18,7 @@
 // Model" guide on V4). target is sent as the handler writes it: relative to the requested
 // resource, as the client expects it.
 
+import { configError } from "./config.ts";
 import { HttpError } from "./query.ts";
 import type { ODataResponse, ODataVersion } from "./model.ts";
 
@@ -46,10 +47,37 @@ const NUMERIC: Record<Severity, number> = {
   error: 4,
 };
 
-// A request's messages, and the msg that adds to them. A wrong call is the handler's
-// mistake: it throws, and the request answers 500 with what's wrong.
-function messageCollector(): { msg: Messages; list: Message[] } {
-  const list: Message[] = [];
+const SEVERITIES = Object.keys(NUMERIC) as Severity[];
+
+// A config.json rule's messages: { "success": "Order approved", "warning": "..." }, in the
+// order written. Checked at startup: a mistake stops it, saying what's wrong (where: the
+// file and the rule).
+function ruleMessages(written: unknown, where: string): Message[] {
+  if (!written || typeof written !== "object" || Array.isArray(written))
+    throw configError(
+      `${where}: an object of texts by severity, { "success": "Approved" }`,
+    );
+  return Object.entries(written).map(([severity, message]) => {
+    if (!SEVERITIES.includes(severity as Severity))
+      throw configError(
+        `${where}.${severity}: a severity is ${SEVERITIES.join(", ")}`,
+      );
+    if (typeof message !== "string" || !message)
+      throw configError(
+        `${where}.${severity}: the text is a string, not empty`,
+      );
+    return { severity: severity as Severity, message, code: "" };
+  });
+}
+
+// A request's messages, and the msg that adds to them, after those it starts with (a
+// rule's). A wrong call is the handler's mistake: it throws, and the request answers 500
+// with what's wrong.
+function messageCollector(first: readonly Message[] = []): {
+  msg: Messages;
+  list: Message[];
+} {
+  const list: Message[] = [...first];
   const add =
     (severity: Severity) =>
     (message: string, options: MessageOptions = {}): void => {
@@ -148,5 +176,12 @@ function withMessages(
   return { ...response, headers: { ...response.headers, ...header } };
 }
 
-export { errorFrom, messageCollector, v2Messages, v4Details, withMessages };
+export {
+  errorFrom,
+  messageCollector,
+  ruleMessages,
+  v2Messages,
+  v4Details,
+  withMessages,
+};
 export type { Message, MessageOptions, Messages };

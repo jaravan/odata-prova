@@ -335,7 +335,7 @@ describe("config.json rules: what an operation changes", () => {
   it("a rule for an unknown operation or property is a startup error", async () => {
     await assert.rejects(
       start(modelWith({ operations: { Approve: { set: { Status: "x" } } } })),
-      /operations\.Approve: no operation of that name acts on an entity/,
+      /operations\.Approve: the model has no operation of that name/,
     );
     await assert.rejects(
       start(

@@ -17,6 +17,7 @@ import type {
   TypedElement,
 } from "./model.ts";
 import type { ErrorDetails } from "./query.ts";
+import type { Message } from "./messages.ts";
 
 // A collection's rows after its query options, the count $count asks for, and the next
 // page's URL when server-driven paging leaves rows out
@@ -110,8 +111,11 @@ export interface Protocol extends LiteralSyntax {
 }
 
 // What operations change, by operation name (config.json, see operationRules in app.ts):
-// { ApprovePurchaseOrder: { set: { Status: "Approved" } } }
-export type Rules = Record<string, { set?: Record<string, unknown> }>;
+// { ApprovePurchaseOrder: { set: { Status: "Approved" }, messages: [...] } }
+export type Rules = Record<
+  string,
+  { set?: Record<string, unknown>; messages?: Message[] }
+>;
 
 // The request headers dispatch reads (accept, prefer)
 export type RequestHeaders = Record<string, string | string[] | undefined>;

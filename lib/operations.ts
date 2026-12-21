@@ -9,6 +9,7 @@ import { draftAction } from "./draft.ts";
 import { checkIfMatch, renewETag } from "./etag.ts";
 import { checkProperty } from "./writes.ts";
 import { runHandler } from "./handlers.ts";
+import { errorFrom, withMessages } from "./messages.ts";
 import type {
   EntityType,
   ODataResponse,
@@ -318,6 +319,8 @@ function callOperation(
     svc.store.update(binding.setName, binding.row, values);
     renewETag(svc.store, binding.setName, binding.type, binding.row);
   }
+  // The rule's messages come first, then the handler's (see messages.ts)
+  const messages = rule?.messages ?? [];
   // The model's code for it, after the rule, which it sees (see handlers.ts). A V2 import's
   // key parameters name the entity it acts on, so they're not among its parameters. It may
   // return any entity of the binding's set, not only the one it's called on.
@@ -331,6 +334,7 @@ function callOperation(
       handler,
       binding,
       input,
+      messages,
       q,
       opts,
       () => operationResult(svc, op, binding, params, q, opts),
@@ -343,7 +347,14 @@ function callOperation(
           : resultSet(svc, op, undefined, rt.entityType!),
     );
   }
-  return operationResult(svc, op, binding, params, q, opts);
+  // An error message fails the request, undoing the rule's change
+  const failed = errorFrom(messages);
+  if (failed) throw failed;
+  return withMessages(
+    operationResult(svc, op, binding, params, q, opts),
+    svc.protocol.version,
+    messages,
+  );
 }
 
 // Response by return type: none -> 204; the binding's entity type -> that entity (Approve
