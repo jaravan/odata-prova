@@ -337,6 +337,8 @@ try {
     serviceName: SERVICE_NAME,
     // Without persistence, a change to the mock rules shows at once (see live-rules.ts)
     watchRules: !PERSIST,
+    // A change to handlers.js too, with persistence as well (see live-handlers.ts)
+    watchHandlers: true,
   });
   ({ app, ready, close } = built);
   if (MOCK_ROWS) fillers = fillerCount(built.model, built.store, MODEL_DIR);

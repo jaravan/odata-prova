@@ -97,6 +97,10 @@ function draftActionNames(model: Model): Set<string> {
   );
 }
 
+// How many times a handlers file has been imported: a reload imports it under a new URL, as
+// Node keeps a module it has imported under its URL for good (see live-handlers.ts)
+let imports = 0;
+
 // The model folder's handlers, checked: each is a function, named after an operation of the
 // model. A mistake stops the start, as one in config.json does. None without the file.
 async function loadHandlers(
@@ -108,7 +112,8 @@ async function loadHandlers(
   if (!file) return {};
   let loaded: { default?: { operations?: unknown } };
   try {
-    loaded = (await import(pathToFileURL(file).href)) as typeof loaded;
+    const url = `${pathToFileURL(file).href}${imports++ ? `?reload=${imports}` : ""}`;
+    loaded = (await import(url)) as typeof loaded;
   } catch (e) {
     throw configError(`${file}: ${(e as Error).message}`, { cause: e });
   }
@@ -295,5 +300,11 @@ function answer(
   );
 }
 
-export { draftActionNames, loadHandlers, runHandler, setHandlerTimeout };
+export {
+  FILES as HANDLER_FILES,
+  draftActionNames,
+  loadHandlers,
+  runHandler,
+  setHandlerTimeout,
+};
 export type { Handler, HandlerInput, Handlers };

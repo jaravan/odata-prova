@@ -28,6 +28,7 @@ import type { Protocol, Rules } from "./protocol.ts";
 import { configError, loadConfig, type Config } from "./config.ts";
 import { resolveMockRules, suggest } from "./mock-rules.ts";
 import { liveRules } from "./live-rules.ts";
+import { liveHandlers } from "./live-handlers.ts";
 import type { Model, ODataResponse } from "./model.ts";
 import { createBatchHandler } from "./batch.ts";
 import { responseText } from "./work.ts";
@@ -198,6 +199,9 @@ export interface AppOptions {
   // Watch config.json and the files it extends, and regenerate the generated rows when the
   // mock rules change (see live-rules.ts). Only without persistence.
   watchRules?: boolean;
+  // Watch handlers.js (or handlers.mjs), and run the new handlers when it changes (see
+  // live-handlers.ts)
+  watchHandlers?: boolean;
 }
 
 function createApp({
@@ -218,6 +222,7 @@ function createApp({
       ? new PostgresPersistence(persist, serviceName)
       : new SqlitePersistence(persist),
   watchRules = false,
+  watchHandlers = false,
 }: AppOptions): {
   app: Express;
   model: Model;
@@ -228,6 +233,8 @@ function createApp({
   close: () => Promise<void>;
   // With watchRules: reads the mock rules again, as a change to config.json does
   reloadRules?: () => Promise<void>;
+  // With watchHandlers: imports the handlers again, as a change to handlers.js does
+  reloadHandlers?: () => Promise<void>;
 } {
   // Read input metadata file, with the annotation files merged in (see annotation-files.ts)
   const { xml: metadataXml, files: annotationFiles } = readModelXml(modelDir);
@@ -331,6 +338,10 @@ function createApp({
           log,
         })
       : undefined;
+
+  const liveCode = watchHandlers
+    ? liveHandlers({ modelDir, model, handlers, queue, log })
+    : undefined;
 
   const app = express();
   app.disable("x-powered-by");
@@ -513,6 +524,7 @@ function createApp({
   // Once every request so far has been answered and saved: closes persistence
   async function close(): Promise<void> {
     live?.close();
+    liveCode?.close();
     await queue.idle();
     await persistence?.close();
   }
@@ -525,6 +537,7 @@ function createApp({
     ready,
     close,
     reloadRules: live?.reload,
+    reloadHandlers: liveCode?.reload,
   };
 }
 
