@@ -1,5 +1,6 @@
 // --types: handlers.d.ts from a model's metadata (see handler-types.ts), checked by
 // TypeScript itself: every fixture's compiles, and a handlers.js is checked against it.
+// --scaffold: a first handlers.js with them (see handler-scaffold.ts).
 
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
@@ -9,7 +10,11 @@ import path from "node:path";
 import { spawnSync } from "node:child_process";
 import ts from "typescript";
 import { handlerTypes, writeHandlerTypes } from "../lib/handler-types.ts";
+import { writeScaffold } from "../lib/handler-scaffold.ts";
+import { loadHandlers } from "../lib/handlers.ts";
+import { readModelXml } from "../lib/annotation-files.ts";
 import { parseMetadata } from "../lib/metadata.ts";
+import { start, send } from "./helpers.ts";
 
 const ROOT = path.join(import.meta.dirname, "..");
 const OPS = path.join(import.meta.dirname, "fixtures", "OperationsV2");
@@ -208,5 +213,93 @@ describe("handler types", () => {
       fs.readFileSync(path.join(dir, "handlers.d.ts"), "utf8"),
       /export interface Handlers/,
     );
+  });
+});
+
+describe("handler scaffold", () => {
+  const scaffold = (dir: string) =>
+    spawnSync(
+      process.execPath,
+      [path.join(ROOT, "server.ts"), dir, "--scaffold"],
+      { encoding: "utf8" },
+    );
+
+  it("compiles, and loads, for every fixture and example", async () => {
+    const dirs = everyModel();
+    for (const dir of dirs) writeScaffold(dir);
+    assert.deepEqual(
+      typeErrors(dirs.map((dir) => path.join(dir, "handlers.js"))),
+      [],
+    );
+    for (const dir of dirs) {
+      const model = parseMetadata(readModelXml(dir).xml);
+      await loadHandlers(dir, model, () => {});
+    }
+  });
+
+  it("answers as the operations do without it", async () => {
+    const dir = folder({});
+    fs.cpSync(OPS, dir, { recursive: true });
+    const calls = async () => {
+      const t = await start(dir);
+      try {
+        return [
+          await send(
+            "POST",
+            `${t.v2}/ApprovePurchaseOrder?PurchaseOrderId='4500000001'`,
+          ),
+          await send(
+            "POST",
+            `${t.v4}/PurchaseOrderSet('4500000001')/ZPO_SRV.ApprovePurchaseOrder`,
+            {},
+          ),
+          await send("GET", `${t.v4}/GetStatusText(Status='Open')`),
+        ].map((r) => [r.status, r.body]);
+      } finally {
+        await t.close();
+      }
+    };
+    const without = await calls();
+    writeScaffold(dir);
+    assert.deepEqual(await calls(), without);
+  });
+
+  it("is written by --scaffold, which keeps a handlers file that's there", () => {
+    const dir = folder({});
+    fs.cpSync(OPS, dir, { recursive: true });
+    const first = scaffold(dir);
+    assert.equal(first.status, 0, first.stderr);
+    assert.match(
+      first.stdout,
+      /wrote .*handlers\.js\r?\nwrote .*handlers\.d\.ts/,
+    );
+    assert.doesNotMatch(first.stdout, /listening/);
+    const text = fs.readFileSync(path.join(dir, "handlers.js"), "utf8");
+    assert.match(
+      text,
+      /\/\*\* @type \{import\("\.\/handlers\.d\.ts"\)\.Handlers\} \*\//,
+    );
+    assert.match(
+      text,
+      /\/\/ action on PurchaseOrder, returns PurchaseOrder\n {4}ApprovePurchaseOrder\(\{ entity, db, msg, fail \}\) \{/,
+    );
+
+    // Again, with the file changed: kept, the types written again
+    fs.writeFileSync(path.join(dir, "handlers.js"), "mine");
+    const again = scaffold(dir);
+    assert.match(
+      again.stdout,
+      /kept .*handlers\.js, which is there\r?\nwrote .*handlers\.d\.ts/,
+    );
+    assert.equal(
+      fs.readFileSync(path.join(dir, "handlers.js"), "utf8"),
+      "mine",
+    );
+
+    // A handlers.mjs is a handlers file too: no handlers.js next to it
+    fs.rmSync(path.join(dir, "handlers.js"));
+    fs.writeFileSync(path.join(dir, "handlers.mjs"), "mine");
+    assert.match(scaffold(dir).stdout, /kept .*handlers\.mjs/);
+    assert.equal(fs.existsSync(path.join(dir, "handlers.js")), false);
   });
 });

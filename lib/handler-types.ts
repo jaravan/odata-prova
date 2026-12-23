@@ -356,4 +356,13 @@ function writeHandlerTypes(modelDir: string): string {
   return file;
 }
 
-export { handlerTypes, writeHandlerTypes };
+export {
+  describe,
+  entityOf,
+  field,
+  handlerOperations,
+  handlerTypes,
+  paramsOf,
+  typeNames,
+  writeHandlerTypes,
+};

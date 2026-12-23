@@ -14,6 +14,7 @@ import { isPostgresUrl } from "./lib/postgres.ts";
 import { writeMockData } from "./lib/mock-data.ts";
 import { explain, fillerCount } from "./lib/explain.ts";
 import { writeHandlerTypes } from "./lib/handler-types.ts";
+import { writeScaffold } from "./lib/handler-scaffold.ts";
 import { serviceUrlPath } from "./lib/query.ts";
 
 const USAGE = `Usage: odata-prova [modelDir] [options]
@@ -40,6 +41,9 @@ Options (default):
                              exit (--mock-rows of each); existing files are kept
       --types                Write modelDir/handlers.d.ts, types for handlers.js from
                              the metadata, and exit; it replaces the one there
+      --scaffold             Write modelDir/handlers.js, an empty handler for every
+                             operation, and its types, and exit; a handlers file there
+                             is kept
   -h, --help                 Show this help
   -v, --version              Show the version
 
@@ -88,6 +92,7 @@ function readArgs() {
       "persist-reset": { type: "boolean" },
       "write-data": { type: "boolean" },
       types: { type: "boolean" },
+      scaffold: { type: "boolean" },
       explain: { type: "string" },
       help: { type: "boolean", short: "h" },
       version: { type: "boolean", short: "v" },
@@ -260,6 +265,16 @@ if (args.values.types) {
     console.log(`wrote ${writeHandlerTypes(MODEL_DIR)}`);
   } catch (err) {
     exitWithError("cannot write the types", err);
+  }
+  process.exit(0);
+}
+
+// --scaffold: a first handlers.js, and its types, instead of serving the model
+if (args.values.scaffold) {
+  try {
+    for (const line of writeScaffold(MODEL_DIR)) console.log(line);
+  } catch (err) {
+    exitWithError("cannot write the handlers", err);
   }
   process.exit(0);
 }
