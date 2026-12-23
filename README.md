@@ -131,6 +131,8 @@ npx odata-prova ./MySrv --port 4004 --mock-rows 50 --etags strict
 | `--persist-reset` | `PERSIST_RESET` | off                | Start over from the data files (`PERSIST_RESET=1`)                                                                         |
 | `--explain`       |                 |                    | Show [filler values](docs/mock-data.md#changing-a-column) and what to add to `config.json`, then exit                      |
 | `--write-data`    |                 |                    | Write the generated rows to [`data/`](docs/mock-data.md#editing-the-generated-data), then exit                             |
+| `--types`         |                 |                    | Write `handlers.d.ts`, types for [your code](docs/operations.md#code-for-an-operation), then exit                          |
+| `--scaffold`      |                 |                    | Write a first [`handlers.js`](docs/operations.md#code-for-an-operation) and its types, then exit                           |
 
 The image contains no model. Mount one as `/models/<ServiceName>`, and the server finds it. To mount several, set `MODEL_DIR` to the one to serve, e.g. `-v "$PWD/examples:/models:ro" -e MODEL_DIR=/models/Northwind`.
 

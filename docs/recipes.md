@@ -34,6 +34,8 @@ MOCK_ROWS=50 PAGE_SIZE=100 npx odata-prova ./MySrv   # settings as variables
 npx odata-prova ./MySrv --explain                # filler values, and what to add to config.json
 npx odata-prova ./MySrv --explain all            # how every property is generated
 npx odata-prova ./MySrv --write-data             # the generated rows into MySrv/data/, to edit
+npx odata-prova ./MySrv --scaffold               # a first MySrv/handlers.js, with its types
+npx odata-prova ./MySrv --types                  # the types again, after the metadata changed
 npx odata-prova ./MySrv --persist ./MySrv.db     # keep the writes across restarts
 
 # Several services: one process each, on its own port

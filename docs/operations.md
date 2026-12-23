@@ -74,6 +74,18 @@ export default {
 
 The server loads the file at startup, and the log says so: `handlers.js: 1 operation (ApprovePurchaseOrder)`. A name that isn't an operation of the model stops the start, with the closest name. Draft actions (`draftEdit`, `draftActivate`, ...) can't have a handler: the server runs them itself. A changed file is read at the next start.
 
+To start one, `npx odata-prova ./MySrv --scaffold` writes a `handlers.js` with an empty handler for every operation, and `handlers.d.ts` with their types. An empty handler answers as the operation does without one: fill in those you need, and delete the others. A handlers file that's there is kept.
+
+The types come from the metadata: each entity's properties, the entity sets of `db`, and each operation's parameters and result. With two lines at the top of `handlers.js`, an editor such as VS Code completes `entity.Status` and underlines a misspelt operation, entity set or property:
+
+```js
+// @ts-check
+/** @type {import("./handlers.d.ts").Handlers} */
+export default {
+```
+
+`--types` writes `handlers.d.ts` again when the metadata changes; don't edit it. The types are the values as the server holds them: `Int64` and `Decimal` as strings, dates and times as ISO 8601 text, an enum as its member's name.
+
 The same handler runs on V2 and V4. A handler can be `async`. Its input:
 
 | Name        | What it is                                                                                                         |
