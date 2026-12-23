@@ -28,7 +28,7 @@ curl -X POST "$S/v2/PurchaseOrderSrv/ApprovePurchaseOrder?PurchaseOrderId='45000
 
 ```sh
 npx odata-prova ./MySrv                          # the latest version
-npx odata-prova@1.2.0 ./MySrv --port 4004        # a pinned one, another port
+npx odata-prova@1.3.0 ./MySrv --port 4004        # a pinned one, another port
 MOCK_ROWS=50 PAGE_SIZE=100 npx odata-prova ./MySrv   # settings as variables
 
 npx odata-prova ./MySrv --explain                # filler values, and what to add to config.json
@@ -47,7 +47,7 @@ npx odata-prova ./MySrv --port 3000 & npx odata-prova ./OtherSrv --port 3001
 ```sh
 # A pinned version, settings as variables
 docker run -p 3000:3000 -v "$PWD/MySrv:/models/MySrv:ro" \
-  -e MOCK_ROWS=50 -e PAGE_SIZE=100 ghcr.io/jaravan/odata-prova:1.2
+  -e MOCK_ROWS=50 -e PAGE_SIZE=100 ghcr.io/jaravan/odata-prova:1.3
 
 # Another port on your side
 docker run -p 4004:3000 -v "$PWD/MySrv:/models/MySrv:ro" ghcr.io/jaravan/odata-prova
@@ -81,7 +81,7 @@ docker run --rm --user "$(id -u):$(id -g)" -v "$PWD/MySrv:/models/MySrv" ghcr.io
 ```yaml
 services:
   odata:
-    image: ghcr.io/jaravan/odata-prova:1.2
+    image: ghcr.io/jaravan/odata-prova:1.3
     ports: ["3000:3000"]
     volumes: ["./MySrv:/models/MySrv:ro"]
     healthcheck:
@@ -98,7 +98,7 @@ A GitHub Actions job, before the app's tests:
 ```yaml
 steps:
   - uses: actions/checkout@v4
-  - run: docker run -d -p 3000:3000 -v "$PWD/MySrv:/models/MySrv:ro" ghcr.io/jaravan/odata-prova:1.2
+  - run: docker run -d -p 3000:3000 -v "$PWD/MySrv:/models/MySrv:ro" ghcr.io/jaravan/odata-prova:1.3
   - run: for i in $(seq 30); do curl -sf http://localhost:3000/healthz && break; sleep 1; done
   - run: npm test
 ```
