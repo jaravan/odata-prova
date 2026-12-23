@@ -196,8 +196,9 @@ export interface AppOptions {
   serviceName?: string;
   // What saves each commit, instead of persist's file (see persistence.ts): for the tests
   persistence?: Persistence;
-  // Watch config.json and the files it extends, and regenerate the generated rows when the
-  // mock rules change (see live-rules.ts). Only without persistence.
+  // Watch config.json and the files it extends: changed operation rules apply from the next
+  // request on, and changed mock rules generate the rows again, only without persistence
+  // (see live-rules.ts)
   watchRules?: boolean;
   // Watch handlers.js (or handlers.mjs), and run the new handlers when it changes (see
   // live-handlers.ts)
@@ -325,19 +326,23 @@ function createApp({
     );
   }
 
-  const live =
-    watchRules && !persistence && mockRows > 0
-      ? liveRules({
-          modelDir,
-          model,
-          store,
-          queue,
-          services,
-          mockRows,
-          rules: mockRules,
-          log,
-        })
-      : undefined;
+  const live = watchRules
+    ? liveRules({
+        modelDir,
+        model,
+        store,
+        queue,
+        services,
+        mockRows,
+        rules: mockRules,
+        regenerate: !persistence && mockRows > 0,
+        operations: {
+          rules,
+          read: (changed) => operationRules(model, changed),
+        },
+        log,
+      })
+    : undefined;
 
   const liveCode = watchHandlers
     ? liveHandlers({ modelDir, model, handlers, queue, log })

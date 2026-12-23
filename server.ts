@@ -335,8 +335,9 @@ try {
     persist: PERSIST,
     persistReset: PERSIST_RESET,
     serviceName: SERVICE_NAME,
-    // Without persistence, a change to the mock rules shows at once (see live-rules.ts)
-    watchRules: !PERSIST,
+    // A change to config.json shows at once: to the mock rules only without persistence
+    // (see live-rules.ts)
+    watchRules: true,
     // A change to handlers.js too, with persistence as well (see live-handlers.ts)
     watchHandlers: true,
   });
