@@ -52,7 +52,7 @@ Or with Docker, mounting the folder as `/models/<ServiceName>`:
 docker run -p 3000:3000 -v "$PWD/MySrv:/models/MySrv:ro" ghcr.io/jaravan/odata-prova
 ```
 
-The image is built for amd64 and arm64, and tagged by version (e.g. `1.2.0` or `1.2`) and `latest`.
+The image is built for amd64 and arm64, and tagged by version (e.g. `1.3.0` or `1.3`) and `latest`.
 
 [examples/](examples/) has three services to try: [PurchaseOrderSrv](examples/PurchaseOrderSrv/) (V2, all generated, with mock rules, a function import and a VAN annotation file), [Northwind](examples/Northwind/) (V4, data files and mock rules) and [TripPin](examples/TripPin/) (V4, with actions and functions).
 
@@ -83,6 +83,8 @@ A data file is named after its entity set (or its entity type, or `<namespace>-<
 - Foreign keys point at real rows, so navigation and `$expand` work.
 
 To change a generated value, `npx odata-prova ./MySrv --explain` shows what to add to `config.json`, and `--write-data` writes the rows to files you can edit. See [Mock data](docs/mock-data.md).
+
+An action or function changes no data, unless `config.json` says what it sets, or `handlers.js` runs your own code for it. `--scaffold` writes a first `handlers.js`, with types for your editor. A change to either applies from the next request, without a restart. See [Actions and functions](docs/operations.md).
 
 ## Your app
 
@@ -152,7 +154,7 @@ npx odata-prova ./MySrv --persist postgres://user:password@db:5432/mocks
 - **Reads and writes**, with deep insert, links (`@odata.bind`, `$ref`, V2's `$links`) and `$batch` changesets.
 - **Query options**: `$filter`, `$orderby`, `$top`, `$skip`, `$select`, `$expand`, `$count`, `$search`, `$compute`, and V4's `$apply` for grouped and aggregated tables.
 - **Types**: every primitive Edm type, complex and enum types, collections and inheritance.
-- **Actions and functions**, bound and imported, on both protocols, with your own code and SAP messages for them if you need them.
+- **Actions and functions**, bound and imported, on both protocols, with your own code, SAP messages, and slow or failing calls if you need them.
 - **What Fiori Elements needs**: drafts (CAP or RAP), ETags, delta links and server-driven paging.
 
 Northwind (V2 and V4) and TripPin load unmodified, every navigation working. The details, and what's rejected: [Supported OData features](docs/odata-support.md).
