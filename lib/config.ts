@@ -39,6 +39,7 @@ export interface OperationRule {
   set?: Record<string, unknown>;
   message?: unknown;
   delay?: unknown;
+  fail?: unknown;
 }
 
 export type MockValue =

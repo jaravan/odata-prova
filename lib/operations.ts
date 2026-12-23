@@ -23,6 +23,10 @@ import type {
 import type { ODataService } from "./service.ts";
 import type { RequestHeaders } from "./protocol.ts";
 
+// The calls of each operation with a rule that fails (fail.every), by the rule: the services
+// share the rules, and a changed config.json makes new ones, which count from 0
+const calls = new WeakMap<object, number>();
+
 // What an operation is called on: an entity (row) or a collection (rows)
 interface Binding {
   setName: string;
@@ -313,6 +317,17 @@ function runOperation(
     ? ` on ${svc.entityUri(binding.setName, binding.type, binding.row)}`
     : "";
   svc.log(`${op.kind} ${op.name}${on} ${JSON.stringify(params)}`);
+  // A rule's fail: the call answers an error, and nothing runs, not the rule's set nor the
+  // model's code. Each call counts, a failed one too.
+  const rule = svc.rules[op.name];
+  if (rule?.fail) {
+    const count = (calls.get(rule) ?? 0) + 1;
+    calls.set(rule, count);
+    if (count % rule.fail.every === 0) {
+      svc.log(`${op.name} fails with ${rule.fail.status}, as its rule says`);
+      throw new HttpError(rule.fail.status, rule.fail.message);
+    }
+  }
   const draftKind = binding
     ? draftAction(svc.model, binding.setName, op)
     : undefined;
@@ -329,7 +344,6 @@ function runOperation(
       opts,
     );
   }
-  const rule = svc.rules[op.name];
   if (rule?.set && binding?.row) {
     const values: Row = {};
     for (const [name, value] of Object.entries(rule.set))

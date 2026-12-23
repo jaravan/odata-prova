@@ -369,7 +369,7 @@ describe("messages: from a config.json rule", () => {
     );
     await fails(
       { ApprovePurchaseOrder: { mesage: { success: "Approved" } } },
-      /operations\.ApprovePurchaseOrder\.mesage: a rule has set, message and delay/,
+      /operations\.ApprovePurchaseOrder\.mesage: a rule has set, message, delay and fail/,
     );
     await fails(
       { ApprovePurchaseOrders: { message: { success: "Approved" } } },

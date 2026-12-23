@@ -71,7 +71,7 @@ function findModelDir(dir: string): string {
 }
 
 // What an operation's rule may hold
-const RULE_KEYS = ["set", "message", "delay"];
+const RULE_KEYS = ["set", "message", "delay", "fail"];
 // The longest delay a rule may ask for: past it, a client or a test would have given up
 const MAX_DELAY = 60_000;
 
@@ -88,10 +88,51 @@ function ruleDelay(written: unknown, where: string): number {
   return written;
 }
 
+// "fail": { "status": 503, "message": "...", "every": 3 } answers that status instead of
+// running the operation, on every 3rd call (every call without every)
+function ruleFail(
+  written: unknown,
+  where: string,
+  name: string,
+): { status: number; message: string; every: number } {
+  const shape = `${where}: a fail is { "status": 503, "message": "...", "every": 3 }, with a status from 400 to 599`;
+  if (!written || typeof written !== "object" || Array.isArray(written))
+    throw configError(shape);
+  const { status, message, every, ...others } = written as Record<
+    string,
+    unknown
+  >;
+  const extra = Object.keys(others)[0];
+  if (extra)
+    throw configError(`${where}.${extra}: ${shape.slice(where.length + 2)}`);
+  if (
+    typeof status !== "number" ||
+    !Number.isInteger(status) ||
+    status < 400 ||
+    status > 599
+  )
+    throw configError(`${where}.status: a status is a number from 400 to 599`);
+  if (message !== undefined && (typeof message !== "string" || !message))
+    throw configError(`${where}.message: a message is a text`);
+  if (
+    every !== undefined &&
+    (typeof every !== "number" || !Number.isInteger(every) || every < 1)
+  )
+    throw configError(
+      `${where}.every: every is a whole number of calls, from 1`,
+    );
+  return {
+    status,
+    message: message ?? `${name} failed, as its rule in config.json says`,
+    every: every ?? 1,
+  };
+}
+
 // config.json's operations (see config.ts): { "<Name>": { "set": { "<Prop>": value } } } sets
 // properties on the entity an operation acts on (Approve sets Status to Approved), and
 // "message": { "success": "Approved" } answers with messages (see messages.ts), and
-// "delay": 2000 sends the answer that many milliseconds later (see callOperation).
+// "delay": 2000 sends the answer that many milliseconds later (see callOperation), and
+// "fail": { "status": 503 } answers an error instead of running it (see ruleFail).
 // Validated at startup, so a typo fails there instead of never applying.
 function operationRules(model: Model, config: Config): Rules {
   const rules: Rules = {};
@@ -122,6 +163,9 @@ function operationRules(model: Model, config: Config): Rules {
       }),
       ...(rule.delay !== undefined && {
         delay: ruleDelay(rule.delay, `${where}.delay`),
+      }),
+      ...(rule.fail !== undefined && {
+        fail: ruleFail(rule.fail, `${where}.fail`, name),
       }),
     };
     if (!rule.set) continue;

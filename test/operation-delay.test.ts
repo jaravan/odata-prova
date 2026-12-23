@@ -122,7 +122,7 @@ describe("config.json rules: an operation's delay", () => {
       );
     await assert.rejects(
       start(modelWith({ operations: { GetTotals: { wait: 1 } } })),
-      /operations\.GetTotals\.wait: a rule has set, message and delay/,
+      /operations\.GetTotals\.wait: a rule has set, message, delay and fail/,
     );
   });
 });
