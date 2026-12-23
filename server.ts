@@ -13,6 +13,7 @@ import type { ETagMode, JoinMode } from "./lib/app.ts";
 import { isPostgresUrl } from "./lib/postgres.ts";
 import { writeMockData } from "./lib/mock-data.ts";
 import { explain, fillerCount } from "./lib/explain.ts";
+import { writeHandlerTypes } from "./lib/handler-types.ts";
 import { serviceUrlPath } from "./lib/query.ts";
 
 const USAGE = `Usage: odata-prova [modelDir] [options]
@@ -37,6 +38,8 @@ Options (default):
                              add to config.json, then exit; all: every property
       --write-data           Write the generated rows to modelDir/data, to edit them, and
                              exit (--mock-rows of each); existing files are kept
+      --types                Write modelDir/handlers.d.ts, types for handlers.js from
+                             the metadata, and exit; it replaces the one there
   -h, --help                 Show this help
   -v, --version              Show the version
 
@@ -84,6 +87,7 @@ function readArgs() {
       port: { type: "string", short: "p" },
       "persist-reset": { type: "boolean" },
       "write-data": { type: "boolean" },
+      types: { type: "boolean" },
       explain: { type: "string" },
       help: { type: "boolean", short: "h" },
       version: { type: "boolean", short: "v" },
@@ -246,6 +250,16 @@ if (args.values["write-data"]) {
       console.log(`wrote ${file} (${rows} rows)`);
   } catch (err) {
     exitWithError("cannot write the data", err);
+  }
+  process.exit(0);
+}
+
+// --types: handlers.d.ts, types for the model's handlers.js, instead of serving it
+if (args.values.types) {
+  try {
+    console.log(`wrote ${writeHandlerTypes(MODEL_DIR)}`);
+  } catch (err) {
+    exitWithError("cannot write the types", err);
   }
   process.exit(0);
 }

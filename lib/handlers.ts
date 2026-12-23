@@ -295,5 +295,5 @@ function answer(
   );
 }
 
-export { loadHandlers, runHandler, setHandlerTimeout };
+export { draftActionNames, loadHandlers, runHandler, setHandlerTimeout };
 export type { Handler, HandlerInput, Handlers };
