@@ -205,7 +205,7 @@ MySrv/config.json: mock rules changed
 - **Your writes are kept.** A set changed by a write since the start keeps its rows. So does a set whose rows other kept rows point at, when the new rules change its keys: `PurchaseOrderSet: kept, PurchaseOrderItemSet refers to it and has your changes`.
 - **Only the sets whose generated rows differ** are replaced. Their delta links answer `410 Gone`, as after a restart.
 - **Not with `--persist`:** there the rules apply at the next start, see below.
-- **Only the mock rules.** A change to `operations`, `metadata.xml` or a data file needs a restart.
+- **A change to `operations`** applies from the next call, see [Actions and functions](operations.md#what-an-operation-changes). A change to `metadata.xml` or a data file needs a restart.
 
 ### With --persist
 

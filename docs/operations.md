@@ -55,6 +55,23 @@ The rule applies on both protocols. It can also answer with [messages](#messages
 
 What a rule changes is a write like any other: rolled back when the request fails, and saved with [`--persist`](persistence.md), even when the operation is a function called with `GET`.
 
+The server watches `config.json`: a changed rule applies from the next call, also with `--persist`, and the log says `MySrv/config.json: operation rules changed`. A mistake is logged, and the rules stay as they were.
+
+## Slow and failing calls
+
+To see how an app handles a slow or failing backend, a rule can delay an operation's answer, or make it fail:
+
+```json
+"ApprovePurchaseOrder": {
+  "delay": 2000,
+  "fail": { "status": 503, "message": "Backend down", "every": 3 }
+}
+```
+
+- `delay` sends the answer that many milliseconds later, up to `60000`, an error answer too. The operation runs at once, and other requests are answered meanwhile. A `$batch` waits for its longest delay.
+- `fail` answers with that status, `400` to `599`, and runs nothing: not the rule's `set`, not the handler. Without `message`, the text says the rule made the call fail.
+- With `every: 3`, every third call fails; without it, every call. The calls are counted in memory, and the count starts again when the rules change.
+
 ## Code for an operation
 
 For logic a rule can't express, put a `handlers.js` (or `handlers.mjs`) in the model folder, next to `metadata.xml`. It names the operations it runs:
@@ -72,7 +89,7 @@ export default {
 };
 ```
 
-The server loads the file at startup, and the log says so: `handlers.js: 1 operation (ApprovePurchaseOrder)`. A name that isn't an operation of the model stops the start, with the closest name. Draft actions (`draftEdit`, `draftActivate`, ...) can't have a handler: the server runs them itself. A changed file is read at the next start.
+The server loads the file at startup, and the log says so: `handlers.js: 1 operation (ApprovePurchaseOrder)`. A name that isn't an operation of the model stops the start, with the closest name. Draft actions (`draftEdit`, `draftActivate`, ...) can't have a handler: the server runs them itself. The server watches the file: a change applies from the next request, also with `--persist`, and the log says `handlers.js changed: 1 operation (ApprovePurchaseOrder)`. A mistake is logged, and the handlers stay as they were. A file that `handlers.js` imports isn't read again: restart after changing it.
 
 To start one, `npx odata-prova ./MySrv --scaffold` writes a `handlers.js` with an empty handler for every operation, and `handlers.d.ts` with their types. An empty handler answers as the operation does without one: fill in those you need, and delete the others. A handlers file that's there is kept.
 
