@@ -185,12 +185,12 @@ describe("live mock rules", () => {
       [
         `${path.join(dir, "config.json")}: a mock rule that doesn't fit the model:`,
         '  mock "PurchaseOrderSet.Staus": PurchaseOrderSet has no property Staus. Did you mean "Status"?',
-        "  The rows are as they were: fix it and save again",
+        "  The rules and rows are as they were: fix it and save again",
       ].join("\n"),
     );
     assert.deepEqual(orders(), before);
     fs.writeFileSync(path.join(dir, "config.json"), "{ not json");
-    assert.match(await reload(), /The rows are as they were/);
+    assert.match(await reload(), /The rules and rows are as they were/);
   });
 
   it("a regenerated set's delta links are gone, the others' still work", async () => {
@@ -237,20 +237,96 @@ describe("live mock rules", () => {
   });
 });
 
-describe("live mock rules: when they're off", () => {
-  it("without watchRules, with persistence, or with nothing generated", async () => {
-    const off = [
-      createApp({ modelDir: PO_MODEL, mockRows: 5, log: () => {} }),
-      createApp({
-        modelDir: PO_MODEL,
-        mockRows: 5,
-        log: () => {},
-        watchRules: true,
-        persist: ":memory:",
-      }),
-      createApp({ modelDir: PO_MODEL, log: () => {}, watchRules: true }),
-    ];
-    for (const app of off) assert.equal(app.reloadRules, undefined);
-    await Promise.all(off.map((app) => app.close()));
+describe("live rules: off, or with persistence", () => {
+  it("is off without watchRules", async () => {
+    const off = createApp({ modelDir: PO_MODEL, mockRows: 5, log: () => {} });
+    try {
+      assert.equal(off.reloadRules, undefined);
+    } finally {
+      await off.close();
+    }
+  });
+
+  // OperationsV2 has an action, ApprovePurchaseOrder, on a generated set
+  const OPS = path.join(import.meta.dirname, "fixtures", "OperationsV2");
+  const APPROVE = "PurchaseOrderSet('4500000001')/ZPO_SRV.ApprovePurchaseOrder";
+  const serve = async (options: Parameters<typeof start>[1]) => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "live-ops-"));
+    fs.cpSync(OPS, dir, { recursive: true });
+    const logged: string[] = [];
+    const s = await start(dir, {
+      watchRules: true,
+      log: (m) => logged.push(m),
+      ...options,
+    });
+    const config = (cfg: object) =>
+      fs.writeFileSync(path.join(dir, "config.json"), JSON.stringify(cfg));
+    const reload = async () => {
+      logged.length = 0;
+      await s.reloadRules!();
+      return logged.join("\n");
+    };
+    return { s, dir, config, reload };
+  };
+
+  it("applies changed operation rules from the next call on, and keeps a mistake out", async () => {
+    const { s, dir, config, reload } = await serve({ mockRows: 5 });
+    try {
+      const own = path.join(dir, "config.json");
+      config({
+        operations: { ApprovePurchaseOrder: { set: { Status: "Approved" } } },
+      });
+      assert.equal(await reload(), `${own}: operation rules changed`);
+      assert.equal(
+        (await send("POST", `${s.v4}/${APPROVE}`, {})).body.Status,
+        "Approved",
+      );
+      // Saved again unchanged: nothing to say
+      config({
+        operations: { ApprovePurchaseOrder: { set: { Status: "Approved" } } },
+      });
+      assert.equal(await reload(), "");
+      // A mistake: the rule it had stays
+      config({
+        operations: { ApprovePurchaseOrder: { set: { Colour: "Red" } } },
+      });
+      assert.match(
+        await reload(),
+        /set: PurchaseOrder has no property Colour\n {2}The rules and rows are as they were/,
+      );
+      const r = await send(
+        "POST",
+        `${s.v4}/PurchaseOrderSet('4500000002')/ZPO_SRV.ApprovePurchaseOrder`,
+        {},
+      );
+      assert.equal(r.body.Status, "Approved");
+    } finally {
+      await s.close();
+    }
+  });
+
+  it("applies operation rules with persistence, without generating rows again", async () => {
+    const { s, config, reload } = await serve({
+      mockRows: 5,
+      persist: ":memory:",
+    });
+    try {
+      const before = structuredClone(s.store.rows("PurchaseOrderSet"));
+      config({
+        operations: {
+          ApprovePurchaseOrder: { message: { success: "Approved" } },
+        },
+        mock: { "PurchaseOrderSet.Status": ["Closed"] },
+      });
+      assert.match(await reload(), /operation rules changed$/);
+      assert.deepEqual(s.store.rows("PurchaseOrderSet"), before);
+      const r = await send("POST", `${s.v4}/${APPROVE}`, {});
+      assert.equal(
+        JSON.parse(r.headers.get("sap-messages")!)[0].message,
+        "Approved",
+      );
+    } finally {
+      await s.close();
+    }
   });
 });

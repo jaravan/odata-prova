@@ -13,6 +13,8 @@ import type { ETagMode, JoinMode } from "./lib/app.ts";
 import { isPostgresUrl } from "./lib/postgres.ts";
 import { writeMockData } from "./lib/mock-data.ts";
 import { explain, fillerCount } from "./lib/explain.ts";
+import { writeHandlerTypes } from "./lib/handler-types.ts";
+import { writeScaffold } from "./lib/handler-scaffold.ts";
 import { serviceUrlPath } from "./lib/query.ts";
 
 const USAGE = `Usage: odata-prova [modelDir] [options]
@@ -37,6 +39,11 @@ Options (default):
                              add to config.json, then exit; all: every property
       --write-data           Write the generated rows to modelDir/data, to edit them, and
                              exit (--mock-rows of each); existing files are kept
+      --types                Write modelDir/handlers.d.ts, types for handlers.js from
+                             the metadata, and exit; it replaces the one there
+      --scaffold             Write modelDir/handlers.js, an empty handler for every
+                             operation, and its types, and exit; a handlers file there
+                             is kept
   -h, --help                 Show this help
   -v, --version              Show the version
 
@@ -84,6 +91,8 @@ function readArgs() {
       port: { type: "string", short: "p" },
       "persist-reset": { type: "boolean" },
       "write-data": { type: "boolean" },
+      types: { type: "boolean" },
+      scaffold: { type: "boolean" },
       explain: { type: "string" },
       help: { type: "boolean", short: "h" },
       version: { type: "boolean", short: "v" },
@@ -250,6 +259,26 @@ if (args.values["write-data"]) {
   process.exit(0);
 }
 
+// --types: handlers.d.ts, types for the model's handlers.js, instead of serving it
+if (args.values.types) {
+  try {
+    console.log(`wrote ${writeHandlerTypes(MODEL_DIR)}`);
+  } catch (err) {
+    exitWithError("cannot write the types", err);
+  }
+  process.exit(0);
+}
+
+// --scaffold: a first handlers.js, and its types, instead of serving the model
+if (args.values.scaffold) {
+  try {
+    for (const line of writeScaffold(MODEL_DIR)) console.log(line);
+  } catch (err) {
+    exitWithError("cannot write the handlers", err);
+  }
+  process.exit(0);
+}
+
 // The most rows a collection's response holds, with a next link to the rest; 0 sends every row
 const PAGE_SIZE = wholeNumber("page-size", 0);
 
@@ -306,8 +335,11 @@ try {
     persist: PERSIST,
     persistReset: PERSIST_RESET,
     serviceName: SERVICE_NAME,
-    // Without persistence, a change to the mock rules shows at once (see live-rules.ts)
-    watchRules: !PERSIST,
+    // A change to config.json shows at once: to the mock rules only without persistence
+    // (see live-rules.ts)
+    watchRules: true,
+    // A change to handlers.js too, with persistence as well (see live-handlers.ts)
+    watchHandlers: true,
   });
   ({ app, ready, close } = built);
   if (MOCK_ROWS) fillers = fillerCount(built.model, built.store, MODEL_DIR);
@@ -319,11 +351,19 @@ if (fillers)
     `  ${fillers === 1 ? "1 property uses" : `${fillers} properties use`} filler values: add --explain to see them, and what to put in config.json`,
   );
 
-// The saved state, when there is persistence: requests can't be answered without it
+// The saved state, when there is persistence, and the operation handlers: requests can't be
+// answered without them
 try {
   await ready;
 } catch (err) {
-  exitWithError("cannot load the saved state", err);
+  // A mistake in the handlers file is a config error (see handlers.ts); anything else is the
+  // saved state's
+  exitWithError(
+    (err as { code?: string }).code === "ECONFIG"
+      ? "cannot load the operation handlers"
+      : "cannot load the saved state",
+    err,
+  );
 }
 
 // Express 5 passes listen errors (eg port in use) to callback instead of throwing

@@ -8,6 +8,7 @@
 // the request to dispatch.ts, which walks the resource path, and saves what it changed.
 // The service keeps what every part of the work shares: the model's lookups,
 // navigations, and a collection's response.
+import { setTimeout as sleep } from "node:timers/promises";
 import { HttpError, own } from "./query.ts";
 import { draftMatch, Drafts } from "./draft.ts";
 import { etagOf } from "./etag.ts";
@@ -42,6 +43,7 @@ import type { Change, Store } from "./store.ts";
 import type { Queue } from "./queue.ts";
 import { netChanges, type Persistence } from "./persistence.ts";
 import { spend } from "./work.ts";
+import type { Handlers } from "./handlers.ts";
 
 // What an expanded row costs (see work.ts): reading it, its related rows and its JSON are far
 // more than a step of an expression
@@ -64,6 +66,9 @@ export interface ServiceOptions {
   queue: Queue;
   // Saves each outermost commit, if anything does (see persistence.ts)
   persistence?: Persistence;
+  // The model's code for its operations, by name (see handlers.ts); filled in before the
+  // first request
+  handlers?: Handlers;
 }
 
 class ODataService {
@@ -78,6 +83,7 @@ class ODataService {
   pageSize: number;
   queue: Queue;
   persistence: Persistence | undefined;
+  handlers: Handlers;
   deltaTokens = new DeltaTokens();
   operations: OperationView;
   drafts: Drafts;
@@ -94,6 +100,7 @@ class ODataService {
     pageSize = 0,
     queue,
     persistence,
+    handlers = {},
   }: ServiceOptions) {
     this.model = model;
     this.store = store;
@@ -106,6 +113,7 @@ class ODataService {
     this.pageSize = pageSize;
     this.queue = queue;
     this.persistence = persistence;
+    this.handlers = handlers;
     // The operations as this protocol serves them (see operationViews in metadata.ts)
     this.operations = model.operationViews[protocol.version];
     this.drafts = new Drafts(this);
@@ -327,8 +335,9 @@ class ODataService {
 
   // --- Dispatch --------------------------------------------------------------------------
 
-  // A request, in its turn in the queue
-  dispatch(
+  // A request, in its turn in the queue. An answer with a delay (an operation's rule) waits
+  // after the turn, so the next request runs meanwhile.
+  async dispatch(
     method: string,
     path: string,
     query: Record<string, unknown> = {},
@@ -337,7 +346,7 @@ class ODataService {
     gone: () => boolean = () => false,
   ): Promise<ODataResponse> {
     const writes = method !== "GET" && method !== "HEAD";
-    return this.queue.run(
+    const response = await this.queue.run<ODataResponse>(
       // A read nobody is waiting for isn't worth its turn. A write stands: it was asked for.
       () =>
         !writes && gone()
@@ -345,6 +354,8 @@ class ODataService {
           : this.execute(method, path, query, body, headers),
       writes,
     );
+    if (response.delay) await sleep(response.delay);
+    return response;
   }
 
   // A request, run now: by dispatch(), and by $batch for its parts, the batch having taken
@@ -357,15 +368,16 @@ class ODataService {
     headers: RequestHeaders = {},
   ): Promise<ODataResponse> {
     // Each request is a transaction: an error leaves the store as it found it, whatever
-    // the request had changed before it failed
+    // the request had changed before it failed. An operation may answer later (a promise):
+    // awaited here, so its failure is caught and rolled back as a thrown error is.
     const mark = this.store.begin();
     let response: ODataResponse;
     try {
-      response = handle(this, method, path, query, body, headers);
+      response = await handle(this, method, path, query, body, headers);
     } catch (e) {
       this.store.rollback(mark);
       if (e instanceof HttpError)
-        return this.protocol.error(e.status, e.message, e.code);
+        return this.protocol.error(e.status, e.message, e.code, e);
       // A $search or a $apply nested thousands of levels deep, which a $batch can hold: the
       // parsers recurse once per level, and that's the client's expression, not a bug here
       if (e instanceof RangeError && /call stack/i.test(e.message))

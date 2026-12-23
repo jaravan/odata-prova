@@ -13,6 +13,7 @@ import type {
 } from "../model.ts";
 import type { ODataService } from "../service.ts";
 import type { Protocol } from "../protocol.ts";
+import { v2Messages } from "../messages.ts";
 import {
   binaryBytes,
   inIntegerRange,
@@ -406,9 +407,15 @@ const v2: Protocol = {
       );
     return json(200, { d: { [prop.name]: toWire(value, prop) } });
   },
-  error(status, message, code = errorCode(status)) {
+  // SAP Gateway's form: the other messages in innererror.errordetails, as UI5 reads them
+  error(status, message, code = errorCode(status), { target, details } = {}) {
     return json(status, {
-      error: { code, message: { lang: "en", value: message } },
+      error: {
+        code,
+        message: { lang: "en", value: message },
+        ...(target !== undefined && { target }),
+        ...(details && { innererror: { errordetails: v2Messages(details) } }),
+      },
     });
   },
 };

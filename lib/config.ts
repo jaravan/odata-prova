@@ -2,7 +2,8 @@
 //
 //   {
 //     "extends": "../shared/config.json",           (or a list of them)
-//     "operations": { "Approve": { "set": { "Status": "Approved" } } },
+//     "operations": { "Approve": { "set": { "Status": "Approved" },
+//                                  "message": { "success": "Order approved" } } },
 //     "mock": {
 //       "PurchaseOrderSet.PurchaseOrderId": "45########",
 //       "Status": ["Open", "Open", "Approved"],
@@ -32,9 +33,13 @@
 import fs from "node:fs";
 import path from "node:path";
 
-// What an operation changes on the entity it acts on (see operations.ts)
+// What an operation changes on the entity it acts on, and the messages it answers with (see
+// operations.ts)
 export interface OperationRule {
   set?: Record<string, unknown>;
+  message?: unknown;
+  delay?: unknown;
+  fail?: unknown;
 }
 
 export type MockValue =
@@ -208,8 +213,13 @@ function readChain(file: string, shared: boolean, chain: string[]): Config {
 
   for (const [name, rule] of Object.entries(
     (config.operations ?? {}) as Record<string, OperationRule>,
-  ))
+  )) {
+    if (!rule || typeof rule !== "object" || Array.isArray(rule))
+      throw configError(
+        `${file}: operations.${name}: a rule is an object, { "set": { ... }, "message": { ... } }`,
+      );
     operations[name] = { ...rule, file };
+  }
 
   const rules = config.mock ?? {};
   if (rules === null || typeof rules !== "object" || Array.isArray(rules))

@@ -8,6 +8,8 @@ import { HttpError, decodeUrl, own, splitTopLevel } from "./query.ts";
 import { draftAction } from "./draft.ts";
 import { checkIfMatch, renewETag } from "./etag.ts";
 import { checkProperty } from "./writes.ts";
+import { runHandler } from "./handlers.ts";
+import { errorFrom, withMessages } from "./messages.ts";
 import type {
   EntityType,
   ODataResponse,
@@ -20,6 +22,10 @@ import type {
 } from "./model.ts";
 import type { ODataService } from "./service.ts";
 import type { RequestHeaders } from "./protocol.ts";
+
+// The calls of each operation with a rule that fails (fail.every), by the rule: the services
+// share the rules, and a changed config.json makes new ones, which count from 0
+const calls = new WeakMap<object, number>();
 
 // What an operation is called on: an entity (row) or a collection (rows)
 interface Binding {
@@ -239,8 +245,27 @@ function checkNullable(
 // bindsTo gets its entity from the key parameters instead. Logs the call, applies the
 // model's rule for the operation if any, and answers per operationResult. An If-Match
 // header is checked against the entity's ETag, but none is required, even in strict mode
-// (see etag.ts).
+// (see etag.ts). The answer may be a promise, for code that runs the operation and may be
+// async; the request awaits it in its turn (see execute in service.ts). A rule's delay is
+// put on the answer, an error's too: it's sent that much later, once the request's turn is
+// over (see dispatch in service.ts, and batch.ts), so other requests run meanwhile.
 function callOperation(
+  ...args: Parameters<typeof runOperation>
+): ODataResponse | Promise<ODataResponse> {
+  const [svc, , op] = args;
+  const delay = svc.rules[op.name]?.delay;
+  if (!delay) return runOperation(...args);
+  return (async () => {
+    try {
+      return { ...(await runOperation(...args)), delay };
+    } catch (e) {
+      if (!(e instanceof HttpError)) throw e;
+      return { ...svc.protocol.error(e.status, e.message, e.code, e), delay };
+    }
+  })();
+}
+
+function runOperation(
   svc: ODataService,
   method: string,
   op: Operation,
@@ -251,7 +276,7 @@ function callOperation(
   q: QueryNode,
   opts: ResponseOptions,
   headers: RequestHeaders,
-): ODataResponse {
+): ODataResponse | Promise<ODataResponse> {
   op = overloaded(svc, op, paramText, query);
   // Checked before the operation runs: an action's changes would stay otherwise
   const rt = op.returnType;
@@ -292,6 +317,17 @@ function callOperation(
     ? ` on ${svc.entityUri(binding.setName, binding.type, binding.row)}`
     : "";
   svc.log(`${op.kind} ${op.name}${on} ${JSON.stringify(params)}`);
+  // A rule's fail: the call answers an error, and nothing runs, not the rule's set nor the
+  // model's code. Each call counts, a failed one too.
+  const rule = svc.rules[op.name];
+  if (rule?.fail) {
+    const count = (calls.get(rule) ?? 0) + 1;
+    calls.set(rule, count);
+    if (count % rule.fail.every === 0) {
+      svc.log(`${op.name} fails with ${rule.fail.status}, as its rule says`);
+      throw new HttpError(rule.fail.status, rule.fail.message);
+    }
+  }
   const draftKind = binding
     ? draftAction(svc.model, binding.setName, op)
     : undefined;
@@ -308,7 +344,6 @@ function callOperation(
       opts,
     );
   }
-  const rule = svc.rules[op.name];
   if (rule?.set && binding?.row) {
     const values: Row = {};
     for (const [name, value] of Object.entries(rule.set))
@@ -316,7 +351,42 @@ function callOperation(
     svc.store.update(binding.setName, binding.row, values);
     renewETag(svc.store, binding.setName, binding.type, binding.row);
   }
-  return operationResult(svc, op, binding, params, q, opts);
+  // The rule's messages come first, then the handler's (see messages.ts)
+  const messages = rule?.messages ?? [];
+  // The model's code for it, after the rule, which it sees (see handlers.ts). A V2 import's
+  // key parameters name the entity it acts on, so they're not among its parameters. It may
+  // return any entity of the binding's set, not only the one it's called on.
+  const handler = svc.handlers[op.name];
+  if (handler) {
+    const input = { ...params };
+    if (op.bindsTo) for (const k of op.bindsTo.type.keys) delete input[k];
+    return runHandler(
+      svc,
+      op,
+      handler,
+      binding,
+      input,
+      messages,
+      q,
+      opts,
+      () => operationResult(svc, op, binding, params, q, opts),
+      (rt) =>
+        binding && binding.type.fullName === rt.entityType!.fullName
+          ? {
+              setName: binding.setName,
+              rows: svc.store.rows(binding.setName),
+            }
+          : resultSet(svc, op, undefined, rt.entityType!),
+    );
+  }
+  // An error message fails the request, undoing the rule's change
+  const failed = errorFrom(messages);
+  if (failed) throw failed;
+  return withMessages(
+    operationResult(svc, op, binding, params, q, opts),
+    svc.protocol.version,
+    messages,
+  );
 }
 
 // Response by return type: none -> 204; the binding's entity type -> that entity (Approve
@@ -337,19 +407,7 @@ function operationResult(
     return svc.protocol.operationValue(svc, op, rt, defaultValue(rt), opts);
 
   const type = rt.entityType;
-  let setName: string, rows: readonly Row[];
-  if (binding && binding.type.fullName === type.fullName) {
-    setName = binding.setName;
-    rows = binding.row ? [binding.row] : binding.rows;
-  } else {
-    const found =
-      op.entitySet ||
-      Object.values(svc.model.entitySets).find(
-        (es) => es.entityType === type.fullName,
-      )?.name;
-    rows = found ? svc.store.rows(found) : [];
-    setName = found || type.name; // no entity set of that type: only ever an empty result
-  }
+  const { setName, rows } = resultSet(svc, op, binding, type);
   if (rt.isCollection)
     return svc.collectionResponse(rows, setName, type, q, opts);
   let row: Row | undefined = rows[0];
@@ -365,4 +423,31 @@ function operationResult(
   return svc.protocol.entity(svc, row, setName, type, q, 200, undefined, opts);
 }
 
+// The entity set an operation's entities of type come from, and its rows: the binding's, when
+// it's of that type (Approve returns the order it approves), else the operation's entity set
+// or the type's first
+function resultSet(
+  svc: ODataService,
+  op: Operation,
+  binding: Binding | undefined,
+  type: EntityType,
+): { setName: string; rows: readonly Row[] } {
+  if (binding && binding.type.fullName === type.fullName)
+    return {
+      setName: binding.setName,
+      rows: binding.row ? [binding.row] : binding.rows,
+    };
+  const found =
+    op.entitySet ||
+    Object.values(svc.model.entitySets).find(
+      (es) => es.entityType === type.fullName,
+    )?.name;
+  // No entity set of that type: only ever an empty result
+  return {
+    setName: found || type.name,
+    rows: found ? svc.store.rows(found) : [],
+  };
+}
+
 export { operationImport, boundOperation, callOperation };
+export type { Binding };

@@ -24,7 +24,7 @@ Where it helps:
 - **Moving from V2 to V4:** one `metadata.xml` serves both, side by side on the same data.
 - **In demos:** data you choose, for people without access to the system.
 
-It's not a backend: there's no business logic beyond required values and `config.json` rules. Writes last until a restart, unless you [keep them in a file](#keeping-the-data).
+It's not a backend: there's no business logic beyond required values, `config.json` rules and the code you write for an operation. Writes last until a restart, unless you [keep them in a file](#keeping-the-data).
 
 ## Requirements
 
@@ -52,7 +52,7 @@ Or with Docker, mounting the folder as `/models/<ServiceName>`:
 docker run -p 3000:3000 -v "$PWD/MySrv:/models/MySrv:ro" ghcr.io/jaravan/odata-prova
 ```
 
-The image is built for amd64 and arm64, and tagged by version (e.g. `1.2.0` or `1.2`) and `latest`.
+The image is built for amd64 and arm64, and tagged by version (e.g. `1.3.0` or `1.3`) and `latest`.
 
 [examples/](examples/) has three services to try: [PurchaseOrderSrv](examples/PurchaseOrderSrv/) (V2, all generated, with mock rules, a function import and a VAN annotation file), [Northwind](examples/Northwind/) (V4, data files and mock rules) and [TripPin](examples/TripPin/) (V4, with actions and functions).
 
@@ -69,6 +69,7 @@ MySrv/
   annotations/         # optional, annotation files merged into $metadata, such as the service's VAN file
     MySrv_VAN.xml      # any name: every *.xml is merged
   config.json          # optional, mock data rules and what operations change (see docs/mock-data.md, docs/operations.md)
+  handlers.js          # optional, code that runs an action or function (see docs/operations.md)
 ```
 
 The folder name becomes the service name: `/odata/v2/MySrv/` and `/odata/v4/MySrv/`.
@@ -82,6 +83,8 @@ A data file is named after its entity set (or its entity type, or `<namespace>-<
 - Foreign keys point at real rows, so navigation and `$expand` work.
 
 To change a generated value, `npx odata-prova ./MySrv --explain` shows what to add to `config.json`, and `--write-data` writes the rows to files you can edit. See [Mock data](docs/mock-data.md).
+
+An action or function changes no data, unless `config.json` says what it sets, or `handlers.js` runs your own code for it. `--scaffold` writes a first `handlers.js`, with types for your editor. A change to either applies from the next request, without a restart. See [Actions and functions](docs/operations.md).
 
 ## Your app
 
@@ -130,6 +133,8 @@ npx odata-prova ./MySrv --port 4004 --mock-rows 50 --etags strict
 | `--persist-reset` | `PERSIST_RESET` | off                | Start over from the data files (`PERSIST_RESET=1`)                                                                         |
 | `--explain`       |                 |                    | Show [filler values](docs/mock-data.md#changing-a-column) and what to add to `config.json`, then exit                      |
 | `--write-data`    |                 |                    | Write the generated rows to [`data/`](docs/mock-data.md#editing-the-generated-data), then exit                             |
+| `--types`         |                 |                    | Write `handlers.d.ts`, types for [your code](docs/operations.md#code-for-an-operation), then exit                          |
+| `--scaffold`      |                 |                    | Write a first [`handlers.js`](docs/operations.md#code-for-an-operation) and its types, then exit                           |
 
 The image contains no model. Mount one as `/models/<ServiceName>`, and the server finds it. To mount several, set `MODEL_DIR` to the one to serve, e.g. `-v "$PWD/examples:/models:ro" -e MODEL_DIR=/models/Northwind`.
 
@@ -149,7 +154,7 @@ npx odata-prova ./MySrv --persist postgres://user:password@db:5432/mocks
 - **Reads and writes**, with deep insert, links (`@odata.bind`, `$ref`, V2's `$links`) and `$batch` changesets.
 - **Query options**: `$filter`, `$orderby`, `$top`, `$skip`, `$select`, `$expand`, `$count`, `$search`, `$compute`, and V4's `$apply` for grouped and aggregated tables.
 - **Types**: every primitive Edm type, complex and enum types, collections and inheritance.
-- **Actions and functions**, bound and imported, on both protocols.
+- **Actions and functions**, bound and imported, on both protocols, with your own code, SAP messages, and slow or failing calls if you need them.
 - **What Fiori Elements needs**: drafts (CAP or RAP), ETags, delta links and server-driven paging.
 
 Northwind (V2 and V4) and TripPin load unmodified, every navigation working. The details, and what's rejected: [Supported OData features](docs/odata-support.md).
@@ -167,7 +172,7 @@ For quick UI work inside a single app, the fe-mockserver is still simpler.
 - [Supported OData features](docs/odata-support.md): types, query options, and what's rejected
 - [Keeping the data](docs/persistence.md): a SQLite file or PostgreSQL, Docker volumes, replicas
 - [Recipes](docs/recipes.md): curl, Docker, Docker Compose and CI commands
-- [Actions and functions](docs/operations.md): how operations answer, the V2/V4 mapping, and `config.json` rules
+- [Actions and functions](docs/operations.md): how operations answer, the V2/V4 mapping, `config.json` rules, slow and failing calls, your own code and messages
 - [Architecture](docs/architecture.md): how it's built, using it in code, planned improvements, and the specs it follows
 - [Releases](https://github.com/jaravan/odata-prova/releases): what changed in each version, and what to check when upgrading
 

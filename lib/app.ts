@@ -26,8 +26,9 @@ import { SqlitePersistence } from "./sqlite.ts";
 import { PostgresPersistence, isPostgresUrl } from "./postgres.ts";
 import type { Protocol, Rules } from "./protocol.ts";
 import { configError, loadConfig, type Config } from "./config.ts";
-import { resolveMockRules } from "./mock-rules.ts";
+import { resolveMockRules, suggest } from "./mock-rules.ts";
 import { liveRules } from "./live-rules.ts";
+import { liveHandlers } from "./live-handlers.ts";
 import type { Model, ODataResponse } from "./model.ts";
 import { createBatchHandler } from "./batch.ts";
 import { responseText } from "./work.ts";
@@ -39,6 +40,8 @@ import { HttpError, decodeUrl, serviceUrlPath } from "./query.ts";
 import { keepLongNumbers } from "./types.ts";
 import v2 from "./protocols/v2.ts";
 import v4 from "./protocols/v4.ts";
+import { loadHandlers, type Handlers } from "./handlers.ts";
+import { ruleMessages } from "./messages.ts";
 
 const protocols: Record<"v2" | "v4", Protocol> = { v2, v4 };
 
@@ -67,22 +70,112 @@ function findModelDir(dir: string): string {
   );
 }
 
+// What an operation's rule may hold
+const RULE_KEYS = ["set", "message", "delay", "fail"];
+// The longest delay a rule may ask for: past it, a client or a test would have given up
+const MAX_DELAY = 60_000;
+
+function ruleDelay(written: unknown, where: string): number {
+  if (
+    typeof written !== "number" ||
+    !Number.isInteger(written) ||
+    written < 0 ||
+    written > MAX_DELAY
+  )
+    throw configError(
+      `${where}: a delay is a whole number of milliseconds, from 0 to ${MAX_DELAY}`,
+    );
+  return written;
+}
+
+// "fail": { "status": 503, "message": "...", "every": 3 } answers that status instead of
+// running the operation, on every 3rd call (every call without every)
+function ruleFail(
+  written: unknown,
+  where: string,
+  name: string,
+): { status: number; message: string; every: number } {
+  const shape = `${where}: a fail is { "status": 503, "message": "...", "every": 3 }, with a status from 400 to 599`;
+  if (!written || typeof written !== "object" || Array.isArray(written))
+    throw configError(shape);
+  const { status, message, every, ...others } = written as Record<
+    string,
+    unknown
+  >;
+  const extra = Object.keys(others)[0];
+  if (extra)
+    throw configError(`${where}.${extra}: ${shape.slice(where.length + 2)}`);
+  if (
+    typeof status !== "number" ||
+    !Number.isInteger(status) ||
+    status < 400 ||
+    status > 599
+  )
+    throw configError(`${where}.status: a status is a number from 400 to 599`);
+  if (message !== undefined && (typeof message !== "string" || !message))
+    throw configError(`${where}.message: a message is a text`);
+  if (
+    every !== undefined &&
+    (typeof every !== "number" || !Number.isInteger(every) || every < 1)
+  )
+    throw configError(
+      `${where}.every: every is a whole number of calls, from 1`,
+    );
+  return {
+    status,
+    message: message ?? `${name} failed, as its rule in config.json says`,
+    every: every ?? 1,
+  };
+}
+
 // config.json's operations (see config.ts): { "<Name>": { "set": { "<Prop>": value } } } sets
-// properties on the entity an operation acts on (Approve sets Status to Approved).
+// properties on the entity an operation acts on (Approve sets Status to Approved), and
+// "message": { "success": "Approved" } answers with messages (see messages.ts), and
+// "delay": 2000 sends the answer that many milliseconds later (see callOperation), and
+// "fail": { "status": 503 } answers an error instead of running it (see ruleFail).
 // Validated at startup, so a typo fails there instead of never applying.
 function operationRules(model: Model, config: Config): Rules {
-  const rules = config.operations;
+  const rules: Rules = {};
   const views = Object.values(model.operationViews);
-  for (const [name, { file, ...rule }] of Object.entries(rules)) {
-    // The entity type the operation acts on, from whichever protocol has it
-    const type = views
+  for (const [name, { file, ...rule }] of Object.entries(config.operations)) {
+    const where = `${file}: operations.${name}`;
+    for (const key of Object.keys(rule))
+      if (!RULE_KEYS.includes(key))
+        throw configError(
+          `${where}.${key}: a rule has ${RULE_KEYS.slice(0, -1).join(", ")} and ${RULE_KEYS.at(-1)}`,
+        );
+    const ops = views
       .flatMap((v) => [...v.bound, ...Object.values(v.imports)])
-      .filter((op) => op.name === name)
+      .filter((op) => op.name === name);
+    if (!ops.length)
+      throw configError(
+        `${where}: the model has no operation of that name.${suggest(
+          name,
+          views.flatMap((v) =>
+            [...v.bound, ...Object.values(v.imports)].map((op) => op.name),
+          ),
+        )}`,
+      );
+    rules[name] = {
+      set: rule.set,
+      ...(rule.message !== undefined && {
+        messages: ruleMessages(rule.message, `${where}.message`),
+      }),
+      ...(rule.delay !== undefined && {
+        delay: ruleDelay(rule.delay, `${where}.delay`),
+      }),
+      ...(rule.fail !== undefined && {
+        fail: ruleFail(rule.fail, `${where}.fail`, name),
+      }),
+    };
+    if (!rule.set) continue;
+    // The entity type the operation acts on, from whichever protocol has it
+    const type = ops
       .map((op) => op.binding?.entityType || op.bindsTo?.type)
       .find(Boolean);
     if (!type)
       throw configError(
-        `${file}: operations.${name}: no operation of that name acts on an entity`,
+        `${where}: no operation of that name acts on an entity, which set changes`,
       );
     for (const prop of Object.keys(rule.set || {}))
       if (!type.properties[prop])
@@ -94,9 +187,7 @@ function operationRules(model: Model, config: Config): Rules {
           `${file}: operations.${name}.set: ${prop} is a key of ${type.name}, which an operation can't change`,
         );
   }
-  return Object.fromEntries(
-    Object.entries(rules).map(([name, { set }]) => [name, { set }]),
-  );
+  return rules;
 }
 
 // The method a request stands for. HEAD is GET without a body (Node drops the body itself):
@@ -173,9 +264,13 @@ export interface AppOptions {
   serviceName?: string;
   // What saves each commit, instead of persist's file (see persistence.ts): for the tests
   persistence?: Persistence;
-  // Watch config.json and the files it extends, and regenerate the generated rows when the
-  // mock rules change (see live-rules.ts). Only without persistence.
+  // Watch config.json and the files it extends: changed operation rules apply from the next
+  // request on, and changed mock rules generate the rows again, only without persistence
+  // (see live-rules.ts)
   watchRules?: boolean;
+  // Watch handlers.js (or handlers.mjs), and run the new handlers when it changes (see
+  // live-handlers.ts)
+  watchHandlers?: boolean;
 }
 
 function createApp({
@@ -196,6 +291,7 @@ function createApp({
       ? new PostgresPersistence(persist, serviceName)
       : new SqlitePersistence(persist),
   watchRules = false,
+  watchHandlers = false,
 }: AppOptions): {
   app: Express;
   model: Model;
@@ -206,6 +302,8 @@ function createApp({
   close: () => Promise<void>;
   // With watchRules: reads the mock rules again, as a change to config.json does
   reloadRules?: () => Promise<void>;
+  // With watchHandlers: imports the handlers again, as a change to handlers.js does
+  reloadHandlers?: () => Promise<void>;
 } {
   // Read input metadata file, with the annotation files merged in (see annotation-files.ts)
   const { xml: metadataXml, files: annotationFiles } = readModelXml(modelDir);
@@ -239,11 +337,21 @@ function createApp({
     v4: model.sourceVersion === "4.0" ? metadataXml : emitV4(model),
   };
 
+  // The model's code for its operations (see handlers.ts): loaded before the first request,
+  // into the object the services share
+  const handlers: Handlers = {};
+  const handlersLoaded = loadHandlers(modelDir, model, log).then((loaded) => {
+    Object.assign(handlers, loaded);
+  });
   // One queue for every service on the store (see queue.ts). With persistence, the saved state
-  // replaces the seeded one first, or the seeded one is saved: requests wait for that.
-  const ready = persistence
-    ? open(persistence, store, log, { reset: persistReset })
-    : Promise.resolve();
+  // replaces the seeded one first, or the seeded one is saved: requests wait for that, and for
+  // the handlers.
+  const ready = Promise.all([
+    persistence
+      ? open(persistence, store, log, { reset: persistReset })
+      : undefined,
+    handlersLoaded,
+  ]).then(() => undefined);
   // A backend several servers share catches the store up with what the others saved, first
   const shared = persistence?.since ? persistence : undefined;
   // Set when the saved state is gone (see LostError): /healthz fails from then on, for a
@@ -281,23 +389,32 @@ function createApp({
         pageSize,
         queue,
         persistence,
+        handlers,
       }),
     );
   }
 
-  const live =
-    watchRules && !persistence && mockRows > 0
-      ? liveRules({
-          modelDir,
-          model,
-          store,
-          queue,
-          services,
-          mockRows,
-          rules: mockRules,
-          log,
-        })
-      : undefined;
+  const live = watchRules
+    ? liveRules({
+        modelDir,
+        model,
+        store,
+        queue,
+        services,
+        mockRows,
+        rules: mockRules,
+        regenerate: !persistence && mockRows > 0,
+        operations: {
+          rules,
+          read: (changed) => operationRules(model, changed),
+        },
+        log,
+      })
+    : undefined;
+
+  const liveCode = watchHandlers
+    ? liveHandlers({ modelDir, model, handlers, queue, log })
+    : undefined;
 
   const app = express();
   app.disable("x-powered-by");
@@ -480,6 +597,7 @@ function createApp({
   // Once every request so far has been answered and saved: closes persistence
   async function close(): Promise<void> {
     live?.close();
+    liveCode?.close();
     await queue.idle();
     await persistence?.close();
   }
@@ -492,6 +610,7 @@ function createApp({
     ready,
     close,
     reloadRules: live?.reload,
+    reloadHandlers: liveCode?.reload,
   };
 }
 
