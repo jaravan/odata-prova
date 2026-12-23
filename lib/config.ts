@@ -38,6 +38,7 @@ import path from "node:path";
 export interface OperationRule {
   set?: Record<string, unknown>;
   message?: unknown;
+  delay?: unknown;
 }
 
 export type MockValue =

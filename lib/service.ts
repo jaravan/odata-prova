@@ -8,6 +8,7 @@
 // the request to dispatch.ts, which walks the resource path, and saves what it changed.
 // The service keeps what every part of the work shares: the model's lookups,
 // navigations, and a collection's response.
+import { setTimeout as sleep } from "node:timers/promises";
 import { HttpError, own } from "./query.ts";
 import { draftMatch, Drafts } from "./draft.ts";
 import { etagOf } from "./etag.ts";
@@ -334,8 +335,9 @@ class ODataService {
 
   // --- Dispatch --------------------------------------------------------------------------
 
-  // A request, in its turn in the queue
-  dispatch(
+  // A request, in its turn in the queue. An answer with a delay (an operation's rule) waits
+  // after the turn, so the next request runs meanwhile.
+  async dispatch(
     method: string,
     path: string,
     query: Record<string, unknown> = {},
@@ -344,7 +346,7 @@ class ODataService {
     gone: () => boolean = () => false,
   ): Promise<ODataResponse> {
     const writes = method !== "GET" && method !== "HEAD";
-    return this.queue.run(
+    const response = await this.queue.run<ODataResponse>(
       // A read nobody is waiting for isn't worth its turn. A write stands: it was asked for.
       () =>
         !writes && gone()
@@ -352,6 +354,8 @@ class ODataService {
           : this.execute(method, path, query, body, headers),
       writes,
     );
+    if (response.delay) await sleep(response.delay);
+    return response;
   }
 
   // A request, run now: by dispatch(), and by $batch for its parts, the batch having taken

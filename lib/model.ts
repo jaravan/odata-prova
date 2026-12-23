@@ -472,6 +472,9 @@ export interface ODataResponse {
   body?: unknown;
   contentType?: string;
   headers?: Record<string, string>;
+  // Milliseconds to wait before it's sent, once the request's turn is over (an operation's
+  // rule, see callOperation in operations.ts). Not sent.
+  delay?: number;
 }
 
 // A literal from a URL or $filter: its value and Edm type (null for the null literal)

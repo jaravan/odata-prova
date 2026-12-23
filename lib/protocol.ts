@@ -111,10 +111,10 @@ export interface Protocol extends LiteralSyntax {
 }
 
 // What operations change, by operation name (config.json, see operationRules in app.ts):
-// { ApprovePurchaseOrder: { set: { Status: "Approved" }, messages: [...] } }
+// { ApprovePurchaseOrder: { set: { Status: "Approved" }, messages: [...], delay: 2000 } }
 export type Rules = Record<
   string,
-  { set?: Record<string, unknown>; messages?: Message[] }
+  { set?: Record<string, unknown>; messages?: Message[]; delay?: number }
 >;
 
 // The request headers dispatch reads (accept, prefer)

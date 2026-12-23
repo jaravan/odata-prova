@@ -242,8 +242,26 @@ function checkNullable(
 // model's rule for the operation if any, and answers per operationResult. An If-Match
 // header is checked against the entity's ETag, but none is required, even in strict mode
 // (see etag.ts). The answer may be a promise, for code that runs the operation and may be
-// async; the request awaits it in its turn (see execute in service.ts).
+// async; the request awaits it in its turn (see execute in service.ts). A rule's delay is
+// put on the answer, an error's too: it's sent that much later, once the request's turn is
+// over (see dispatch in service.ts, and batch.ts), so other requests run meanwhile.
 function callOperation(
+  ...args: Parameters<typeof runOperation>
+): ODataResponse | Promise<ODataResponse> {
+  const [svc, , op] = args;
+  const delay = svc.rules[op.name]?.delay;
+  if (!delay) return runOperation(...args);
+  return (async () => {
+    try {
+      return { ...(await runOperation(...args)), delay };
+    } catch (e) {
+      if (!(e instanceof HttpError)) throw e;
+      return { ...svc.protocol.error(e.status, e.message, e.code, e), delay };
+    }
+  })();
+}
+
+function runOperation(
   svc: ODataService,
   method: string,
   op: Operation,

@@ -70,9 +70,28 @@ function findModelDir(dir: string): string {
   );
 }
 
+// What an operation's rule may hold
+const RULE_KEYS = ["set", "message", "delay"];
+// The longest delay a rule may ask for: past it, a client or a test would have given up
+const MAX_DELAY = 60_000;
+
+function ruleDelay(written: unknown, where: string): number {
+  if (
+    typeof written !== "number" ||
+    !Number.isInteger(written) ||
+    written < 0 ||
+    written > MAX_DELAY
+  )
+    throw configError(
+      `${where}: a delay is a whole number of milliseconds, from 0 to ${MAX_DELAY}`,
+    );
+  return written;
+}
+
 // config.json's operations (see config.ts): { "<Name>": { "set": { "<Prop>": value } } } sets
 // properties on the entity an operation acts on (Approve sets Status to Approved), and
-// "message": { "success": "Approved" } answers with messages (see messages.ts).
+// "message": { "success": "Approved" } answers with messages (see messages.ts), and
+// "delay": 2000 sends the answer that many milliseconds later (see callOperation).
 // Validated at startup, so a typo fails there instead of never applying.
 function operationRules(model: Model, config: Config): Rules {
   const rules: Rules = {};
@@ -80,8 +99,10 @@ function operationRules(model: Model, config: Config): Rules {
   for (const [name, { file, ...rule }] of Object.entries(config.operations)) {
     const where = `${file}: operations.${name}`;
     for (const key of Object.keys(rule))
-      if (key !== "set" && key !== "message")
-        throw configError(`${where}.${key}: a rule has set and message`);
+      if (!RULE_KEYS.includes(key))
+        throw configError(
+          `${where}.${key}: a rule has ${RULE_KEYS.slice(0, -1).join(", ")} and ${RULE_KEYS.at(-1)}`,
+        );
     const ops = views
       .flatMap((v) => [...v.bound, ...Object.values(v.imports)])
       .filter((op) => op.name === name);
@@ -98,6 +119,9 @@ function operationRules(model: Model, config: Config): Rules {
       set: rule.set,
       ...(rule.message !== undefined && {
         messages: ruleMessages(rule.message, `${where}.message`),
+      }),
+      ...(rule.delay !== undefined && {
+        delay: ruleDelay(rule.delay, `${where}.delay`),
       }),
     };
     if (!rule.set) continue;

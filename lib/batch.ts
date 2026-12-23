@@ -4,6 +4,7 @@
 // Changesets are atomic - one store transaction, rolled back if any part fails -
 // and within one, `$<Content-ID>/Nav` can reference an entity a prior part just created.
 import type { Request, Response } from "express";
+import { setTimeout as sleep } from "node:timers/promises";
 import type { ODataResponse } from "./model.ts";
 import { HttpError, decodeUrl, own } from "./query.ts";
 import { isObject, keepLongNumbers } from "./types.ts";
@@ -411,6 +412,15 @@ function createBatchHandler(
       }
       return out;
     });
+    // An operation's delay (see callOperation), after the turn: the batch's answer waits
+    // for the longest
+    const delay = Math.max(
+      0,
+      ...processedParts.flatMap((p) =>
+        p.results.map((r) => r.result.delay ?? 0),
+      ),
+    );
+    if (delay) await sleep(delay);
 
     const responseBoundary = `batchresponse_${Math.random().toString(36).slice(2)}`;
     res
