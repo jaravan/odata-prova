@@ -275,6 +275,7 @@ describe("handler scaffold", () => {
     );
     assert.doesNotMatch(first.stdout, /listening/);
     const text = fs.readFileSync(path.join(dir, "handlers.js"), "utf8");
+    assert.ok(text.startsWith("// @ts-check\n"), text);
     assert.match(
       text,
       /\/\*\* @type \{import\("\.\/handlers\.d\.ts"\)\.Handlers\} \*\//,

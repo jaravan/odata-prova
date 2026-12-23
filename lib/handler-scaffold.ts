@@ -39,7 +39,9 @@ function scaffold(model: Model): string {
       "    },",
     ].join("\n");
   });
+  // @ts-check first: an editor checks a JavaScript file against its types only when asked
   return [
+    "// @ts-check",
     "// Code for this folder's operations, written by odata-prova --scaffold. A handler runs",
     "// instead of the answer an operation has without one: fill in those you need, and",
     '// delete the others. See "Code for an operation" in odata-prova\'s docs/operations.md.',
