@@ -219,9 +219,11 @@ const answer = await handle({
 // { status: 200, headers: { ... }, body: "..." }, or undefined when it's not the service's URL
 ```
 
+`model` has the names the metadata declares, for suggestions or checks in an editor: its entity types with their properties and navigations, entity sets, container and bound operations. `ServiceModel` describes it, and anything else in it is internal.
+
 It rejects when the files can't be served, as the server stops then. Persistence and watching files need `createApp`. `handlers.js` is imported from a `data:` URL, so it can't import other files.
 
-That is the package's whole API. `odata-prova` exports `createApp`, `findModelDir`, `ETAG_MODES` and `JOIN_MODES`, and their types (`AppOptions`, `ETagMode`, `JoinMode`). `odata-prova/core` exports `createService` and its types (`ServiceOptions`, `Service`, `ServiceRequest`, `ServiceResponse`, `Model`).
+That is the package's whole API. `odata-prova` exports `createApp`, `findModelDir`, `ETAG_MODES` and `JOIN_MODES`, and their types (`AppOptions`, `ETagMode`, `JoinMode`). `odata-prova/core` exports `createService` and its types (`ServiceOptions`, `Service`, `ServiceRequest`, `ServiceResponse`, `ServiceModel`, `ServiceEntityType`, `ServiceOperations`, `ETagMode`, `JoinMode`).
 
 Its other files are internal, and may change in any release. So `package.json`'s `exports` doesn't let them be imported: `import ... from "odata-prova/dist/lib/metadata.js"` fails with `ERR_PACKAGE_PATH_NOT_EXPORTED`.
 
