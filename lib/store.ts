@@ -12,9 +12,8 @@
 
 // One store per model is saved, shared by every protocol that serves it.
 
-import { createHash } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
-import { disk, type ModelFiles } from "./model-files.ts";
+import { builtin, disk, type ModelFiles } from "./model-files.ts";
 import type {
   EntitySet,
   EntityType,
@@ -78,7 +77,11 @@ function fingerprint(rows: readonly Row[]): string {
   const json = JSON.stringify(rows, (_key, value: unknown) =>
     typeof value === "number" && !Number.isFinite(value) ? `$${value}` : value,
   );
-  return createHash("sha256").update(json).digest("base64url");
+  // Without Node there's no persistence, which keeps them, so the text itself does
+  const crypto = builtin("node:crypto");
+  return crypto
+    ? crypto.createHash("sha256").update(json).digest("base64url")
+    : json;
 }
 
 class Store {
