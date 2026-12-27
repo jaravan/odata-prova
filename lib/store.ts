@@ -12,9 +12,9 @@
 
 // One store per model is saved, shared by every protocol that serves it.
 
-import path from "node:path";
 import { createHash } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
+import { disk, type ModelFiles } from "./model-files.ts";
 import type {
   EntitySet,
   EntityType,
@@ -133,7 +133,8 @@ class Store {
     {
       mockRows = 0,
       mockRules = {},
-    }: { mockRows?: number; mockRules?: MockRules } = {},
+      files: source = disk,
+    }: { mockRows?: number; mockRules?: MockRules; files?: ModelFiles } = {},
   ) {
     this.model = model;
     this.mockRows = mockRows;
@@ -141,15 +142,15 @@ class Store {
     this.data = {};
     this.generated = [];
     this.generatedLinks = [];
-    const dataDir = path.join(modelDir, "data");
+    const dataDir = source.join(modelDir, "data");
     const files = Object.create(null) as Record<string, string | undefined>;
     for (const es of Object.values(model.entitySets)) {
       const et = model.entityTypes[es.entityType];
-      const { file, rows } = loadSeedFile(dataDir, [
-        es.name,
-        et.fullName,
-        `${et.namespace}-${et.name}`,
-      ]);
+      const { file, rows } = loadSeedFile(
+        dataDir,
+        [es.name, et.fullName, `${et.namespace}-${et.name}`],
+        source,
+      );
       files[es.name] = file;
       const ignored = et.openType ? [] : ignoredColumns(et, rows as Row[]);
       if (ignored.length)
@@ -191,7 +192,7 @@ class Store {
 
     // The link sets, kept like entity sets: a data file's, or generated ones
     for (const set of Object.values(model.linkSets)) {
-      const { file, rows } = linkRows(model, dataDir, set);
+      const { file, rows } = linkRows(model, dataDir, set, source);
       files[set.name] = file;
       this.data[set.name] = rows;
       if (!file && mockRows > 0) {
@@ -201,12 +202,12 @@ class Store {
     }
 
     // What no set read, which is then empty or generated: maybe a typo
-    for (const file of unreadFiles(dataDir, Object.values(files)))
+    for (const file of unreadFiles(dataDir, Object.values(files), source))
       log(`  ${file}: ignored, no entity set reads it`);
 
     for (const [name, file] of Object.entries(files)) {
       const how = file
-        ? ` from ${path.basename(file)}`
+        ? ` from ${source.basename(file)}`
         : this.generated.includes(name) || this.generatedLinks.includes(name)
           ? " generated (no seed file)"
           : " (no seed file)";

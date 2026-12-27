@@ -30,8 +30,7 @@
 // Here they're read and their shape checked; that they fit the model is checked where they're
 // applied.
 
-import fs from "node:fs";
-import path from "node:path";
+import { disk, text, type ModelFiles } from "./model-files.ts";
 
 // What an operation changes on the entity it acts on, and the messages it answers with (see
 // operations.ts)
@@ -171,7 +170,12 @@ function parseMockKey(key: string): { set?: string; path: string } {
 
 // Reads one file and what it extends, the nearer file's keys last so they win. chain: the
 // files being read, to tell a cycle.
-function readChain(file: string, shared: boolean, chain: string[]): Config {
+function readChain(
+  file: string,
+  shared: boolean,
+  chain: string[],
+  source: ModelFiles,
+): Config {
   if (chain.includes(file))
     throw configError(
       `${chain[chain.length - 1]}: extends ${file}, which extends it back: ${[...chain, file].join(" -> ")}`,
@@ -180,7 +184,7 @@ function readChain(file: string, shared: boolean, chain: string[]): Config {
   try {
     // A byte order mark starts what Notepad saves, as in a data file (see store.ts)
     config = JSON.parse(
-      fs.readFileSync(file, "utf8").replace(/^\uFEFF/, ""),
+      text(source.read(file)).replace(/^\uFEFF/, ""),
     ) as typeof config;
   } catch (e) {
     const err = e as NodeJS.ErrnoException;
@@ -202,10 +206,12 @@ function readChain(file: string, shared: boolean, chain: string[]): Config {
       throw configError(
         `${file}: extends names files: "../shared/config.json"`,
       );
-    const from = readChain(path.resolve(path.dirname(file), base), true, [
-      ...chain,
-      file,
-    ]);
+    const from = readChain(
+      source.beside(file, base),
+      true,
+      [...chain, file],
+      source,
+    );
     Object.assign(operations, from.operations);
     mock.push(...from.mock);
     files.push(...from.files);
@@ -255,10 +261,10 @@ function mergeRules(rules: MockRule[]): MockRule[] {
 }
 
 // The model's config.json and what it extends; none: nothing configured
-function loadConfig(modelDir: string): Config {
-  const file = path.join(modelDir, "config.json");
-  if (!fs.existsSync(file)) return { operations: {}, mock: [], files: [] };
-  return readChain(file, false, []);
+function loadConfig(modelDir: string, source: ModelFiles = disk): Config {
+  const file = source.join(modelDir, "config.json");
+  if (!source.exists(file)) return { operations: {}, mock: [], files: [] };
+  return readChain(file, false, [], source);
 }
 
 export { loadConfig, parseMockValue, parseMockKey, configError };

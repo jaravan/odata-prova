@@ -2,8 +2,7 @@
 // JSON, found by entity set or entity type name, with the checks that name the file and row
 // of a mistake.
 
-import fs from "node:fs";
-import path from "node:path";
+import { disk, text as utf8, type ModelFiles } from "./model-files.ts";
 import type { EntityType, LinkSet, Model, Row } from "./model.ts";
 import { propToInternal } from "./types.ts";
 import { own } from "./query.ts";
@@ -110,12 +109,13 @@ function jsonRows(text: string): Record<string, unknown>[] {
 function loadSeedFile(
   dataDir: string,
   candidates: string[],
+  files: ModelFiles = disk,
 ): { file: string | undefined; rows: Record<string, unknown>[] } {
   for (const base of candidates) {
     for (const ext of ["csv", "json"]) {
-      const file = path.join(dataDir, `${base}.${ext}`);
-      if (fs.existsSync(file)) {
-        const text = fs.readFileSync(file, "utf8");
+      const file = files.join(dataDir, `${base}.${ext}`);
+      if (files.exists(file)) {
+        const text = utf8(files.read(file));
         try {
           return {
             file,
@@ -167,8 +167,9 @@ function linkRows(
   model: Model,
   dataDir: string,
   set: LinkSet,
+  files: ModelFiles = disk,
 ): { file: string | undefined; rows: Row[] } {
-  const { file, rows } = loadSeedFile(dataDir, [set.name]);
+  const { file, rows } = loadSeedFile(dataDir, [set.name], files);
   const links = rows.map((row, r) => {
     const link: Row = {};
     try {
@@ -199,20 +200,19 @@ function linkRows(
 
 // The data files in dataDir that none of read is: maybe a typo. By the file itself, not its
 // name: a filesystem may not tell Rows.json from rows.json.
-function unreadFiles(dataDir: string, read: (string | undefined)[]): string[] {
-  const fileId = (file: string) => {
-    const stat = fs.statSync(file, { throwIfNoEntry: false });
-    return stat && `${stat.dev}:${stat.ino}`;
-  };
-  const ids = new Set(read.filter((file) => file !== undefined).map(fileId));
-  const out: string[] = [];
-  for (const name of fs.existsSync(dataDir) ? fs.readdirSync(dataDir) : []) {
-    const file = path.join(dataDir, name);
-    // A link to nothing is an editor's lock on a file, .#Rows.json
-    const id = /\.(csv|json)$/.test(name) ? fileId(file) : undefined;
-    if (id && !ids.has(id)) out.push(file);
-  }
-  return out;
+function unreadFiles(
+  dataDir: string,
+  read: (string | undefined)[],
+  files: ModelFiles = disk,
+): string[] {
+  const ids = new Set(
+    read.filter((file) => file !== undefined).map((file) => files.id(file)),
+  );
+  return files
+    .list(dataDir)
+    .filter((name) => /\.(csv|json)$/.test(name))
+    .map((name) => files.join(dataDir, name))
+    .filter((file) => !ids.has(files.id(file)));
 }
 
 export {
