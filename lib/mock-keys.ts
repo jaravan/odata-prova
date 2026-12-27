@@ -1,6 +1,7 @@
 // Keys and foreign keys of generated rows: which sets join which, the order they're generated
 // in, and the key part that counts up so every row's key is different.
 
+import { toBase64, utf8 } from "./bytes.ts";
 import type { Model, PrimitiveValue, Property, Row } from "./model.ts";
 import type { MockRule } from "./config.ts";
 import type { MockRules } from "./mock-rules.ts";
@@ -170,7 +171,7 @@ function keyValue(prop: Property, seq: number, rng: Rng): PrimitiveValue {
       return `${pad(Math.floor(seq / 60) % 24, 2)}:${pad(seq % 60, 2)}:00`;
     case "Edm.Binary":
       // Base64, as binary values are kept
-      return Buffer.from(String(seq)).toString("base64");
+      return toBase64(utf8(String(seq)));
     case "Edm.String": {
       // Short string keys are zero-padded the way SAP shows document numbers: 0000000001
       const max = Number(prop.maxLength);

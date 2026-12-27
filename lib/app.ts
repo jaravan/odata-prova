@@ -1,19 +1,10 @@
 // Builds the Express app: one model, one store, and a V2 and/or V4 service on top of it.
 import express from "express";
-import type { ErrorRequestHandler, Express, Request, Response } from "express";
+import type { ErrorRequestHandler, Express, Response } from "express";
 import fs from "node:fs";
 import path from "node:path";
-import { parseMetadata } from "./metadata.ts";
-import {
-  catalogAnnotations,
-  catalogName,
-  checkTargets,
-  describeFiles,
-  readModelXml,
-} from "./annotation-files.ts";
-import { emitV2 } from "./emit-v2.ts";
-import { emitV4 } from "./emit-v4.ts";
-import { Store } from "./store.ts";
+import { catalogAnnotations, catalogName } from "./annotation-files.ts";
+import type { Store } from "./store.ts";
 import { ODataService } from "./service.ts";
 import { Queue } from "./queue.ts";
 import {
@@ -24,9 +15,7 @@ import {
 } from "./persistence.ts";
 import { SqlitePersistence } from "./sqlite.ts";
 import { PostgresPersistence, isPostgresUrl } from "./postgres.ts";
-import type { Protocol, Rules } from "./protocol.ts";
-import { configError, loadConfig, type Config } from "./config.ts";
-import { resolveMockRules, suggest } from "./mock-rules.ts";
+import type { Protocol } from "./protocol.ts";
 import { liveRules } from "./live-rules.ts";
 import { liveHandlers } from "./live-handlers.ts";
 import type { Model, ODataResponse } from "./model.ts";
@@ -37,13 +26,16 @@ import type { ETagMode } from "./etag.ts";
 import { JOIN_MODES } from "./navigations.ts";
 import type { JoinMode } from "./navigations.ts";
 import { HttpError, decodeUrl, serviceUrlPath } from "./query.ts";
+import { operationRules } from "./operation-rules.ts";
+import {
+  checkServicePaths,
+  loadModel,
+  methodOf,
+  pathPattern,
+  protocols,
+} from "./load-model.ts";
 import { keepLongNumbers } from "./types.ts";
-import v2 from "./protocols/v2.ts";
-import v4 from "./protocols/v4.ts";
 import { loadHandlers, type Handlers } from "./handlers.ts";
-import { ruleMessages } from "./messages.ts";
-
-const protocols: Record<"v2" | "v4", Protocol> = { v2, v4 };
 
 // MODEL_DIR is either a model folder (it has a metadata.xml) or a folder holding exactly
 // one model folder. Kubernetes uses the second form: the model image decides the name.
@@ -69,173 +61,6 @@ function findModelDir(dir: string): string {
     { code: "ENOMODEL" }, // a plain message at startup, not a stack trace
   );
 }
-
-// What an operation's rule may hold
-const RULE_KEYS = ["set", "message", "delay", "fail"];
-// The longest delay a rule may ask for: past it, a client or a test would have given up
-const MAX_DELAY = 60_000;
-
-function ruleDelay(written: unknown, where: string): number {
-  if (
-    typeof written !== "number" ||
-    !Number.isInteger(written) ||
-    written < 0 ||
-    written > MAX_DELAY
-  )
-    throw configError(
-      `${where}: a delay is a whole number of milliseconds, from 0 to ${MAX_DELAY}`,
-    );
-  return written;
-}
-
-// "fail": { "status": 503, "message": "...", "every": 3 } answers that status instead of
-// running the operation, on every 3rd call (every call without every)
-function ruleFail(
-  written: unknown,
-  where: string,
-  name: string,
-): { status: number; message: string; every: number } {
-  const shape = `${where}: a fail is { "status": 503, "message": "...", "every": 3 }, with a status from 400 to 599`;
-  if (!written || typeof written !== "object" || Array.isArray(written))
-    throw configError(shape);
-  const { status, message, every, ...others } = written as Record<
-    string,
-    unknown
-  >;
-  const extra = Object.keys(others)[0];
-  if (extra)
-    throw configError(`${where}.${extra}: ${shape.slice(where.length + 2)}`);
-  if (
-    typeof status !== "number" ||
-    !Number.isInteger(status) ||
-    status < 400 ||
-    status > 599
-  )
-    throw configError(`${where}.status: a status is a number from 400 to 599`);
-  if (message !== undefined && (typeof message !== "string" || !message))
-    throw configError(`${where}.message: a message is a text`);
-  if (
-    every !== undefined &&
-    (typeof every !== "number" || !Number.isInteger(every) || every < 1)
-  )
-    throw configError(
-      `${where}.every: every is a whole number of calls, from 1`,
-    );
-  return {
-    status,
-    message: message ?? `${name} failed, as its rule in config.json says`,
-    every: every ?? 1,
-  };
-}
-
-// config.json's operations (see config.ts): { "<Name>": { "set": { "<Prop>": value } } } sets
-// properties on the entity an operation acts on (Approve sets Status to Approved), and
-// "message": { "success": "Approved" } answers with messages (see messages.ts), and
-// "delay": 2000 sends the answer that many milliseconds later (see callOperation), and
-// "fail": { "status": 503 } answers an error instead of running it (see ruleFail).
-// Validated at startup, so a typo fails there instead of never applying.
-function operationRules(model: Model, config: Config): Rules {
-  const rules: Rules = {};
-  const views = Object.values(model.operationViews);
-  for (const [name, { file, ...rule }] of Object.entries(config.operations)) {
-    const where = `${file}: operations.${name}`;
-    for (const key of Object.keys(rule))
-      if (!RULE_KEYS.includes(key))
-        throw configError(
-          `${where}.${key}: a rule has ${RULE_KEYS.slice(0, -1).join(", ")} and ${RULE_KEYS.at(-1)}`,
-        );
-    const ops = views
-      .flatMap((v) => [...v.bound, ...Object.values(v.imports)])
-      .filter((op) => op.name === name);
-    if (!ops.length)
-      throw configError(
-        `${where}: the model has no operation of that name.${suggest(
-          name,
-          views.flatMap((v) =>
-            [...v.bound, ...Object.values(v.imports)].map((op) => op.name),
-          ),
-        )}`,
-      );
-    rules[name] = {
-      set: rule.set,
-      ...(rule.message !== undefined && {
-        messages: ruleMessages(rule.message, `${where}.message`),
-      }),
-      ...(rule.delay !== undefined && {
-        delay: ruleDelay(rule.delay, `${where}.delay`),
-      }),
-      ...(rule.fail !== undefined && {
-        fail: ruleFail(rule.fail, `${where}.fail`, name),
-      }),
-    };
-    if (!rule.set) continue;
-    // The entity type the operation acts on, from whichever protocol has it
-    const type = ops
-      .map((op) => op.binding?.entityType || op.bindsTo?.type)
-      .find(Boolean);
-    if (!type)
-      throw configError(
-        `${where}: no operation of that name acts on an entity, which set changes`,
-      );
-    for (const prop of Object.keys(rule.set || {}))
-      if (!type.properties[prop])
-        throw configError(
-          `${file}: operations.${name}.set: ${type.name} has no property ${prop}`,
-        );
-      else if (type.keys.includes(prop))
-        throw configError(
-          `${file}: operations.${name}.set: ${prop} is a key of ${type.name}, which an operation can't change`,
-        );
-  }
-  return rules;
-}
-
-// The method a request stands for. HEAD is GET without a body (Node drops the body itself):
-// UI5 sends HEAD to the service root, e.g. to fetch a CSRF token. A POST with X-HTTP-Method
-// is that method, sent by a client that can't send it as it is: UI5's V2 model does so for
-// a MERGE outside a $batch.
-function requestMethod(req: Request): string {
-  if (req.method === "HEAD") return "GET";
-  const tunnelled = req.get("x-http-method")?.trim().toUpperCase();
-  return req.method === "POST" && tunnelled && TUNNELLED.has(tunnelled)
-    ? tunnelled
-    : req.method;
-}
-
-// A path no request can reach, or that takes another's requests, would only show as 404s
-function checkServicePaths(
-  v2Path: string | undefined,
-  v4Path: string | undefined,
-): void {
-  const paths = [v2Path, v4Path].filter(Boolean) as string[];
-  for (const p of paths)
-    if (!p.startsWith("/"))
-      throw configError(`A service path starts with /, got ${p}`);
-  if (paths.length < 2) return;
-  const [v2, v4] = paths.map((p) => p.replace(/\/+$/, ""));
-  if (v2 === v4)
-    throw configError(`V2 and V4 can't have the same path, ${v2Path}`);
-  if (v2.startsWith(`${v4}/`) || v4.startsWith(`${v2}/`))
-    throw configError(
-      `One service path can't be inside the other: ${v2Path} and ${v4Path}`,
-    );
-}
-
-// A service path as a request may write it: an escape's hex digits come in either case
-function pathPattern(servicePath: string): string {
-  return escapeRegex(servicePath).replace(/%[0-9A-F]{2}/g, (escape) =>
-    [...escape]
-      .map((c) => (c.toLowerCase() === c ? c : `[${c}${c.toLowerCase()}]`))
-      .join(""),
-  );
-}
-
-function escapeRegex(s: string): string {
-  return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-}
-
-// The methods X-HTTP-Method can stand for (see requestMethod)
-const TUNNELLED = new Set(["PUT", "PATCH", "MERGE", "DELETE"]);
 
 export interface AppOptions {
   // The folder with metadata.xml, and data/, annotations/ and config.json if any
@@ -305,37 +130,8 @@ function createApp({
   // With watchHandlers: imports the handlers again, as a change to handlers.js does
   reloadHandlers?: () => Promise<void>;
 } {
-  // Read input metadata file, with the annotation files merged in (see annotation-files.ts)
-  const { xml: metadataXml, files: annotationFiles } = readModelXml(modelDir);
-
-  // Parse metadata file info
-  const model = parseMetadata(metadataXml, { joins });
-  model.warnings.push(...checkTargets(model, annotationFiles));
-
-  log(
-    `Model ${modelDir} (OData V${model.sourceVersion} document): ${Object.keys(model.entitySets).length} entity sets`,
-  );
-  for (const line of describeFiles(annotationFiles)) log(`  ${line}`);
-  for (const warning of model.warnings) log(`  ${warning}`);
-  const drafts = Object.values(model.entitySets).filter((es) => es.draft);
-  if (drafts.length)
-    log(
-      `  draft-enabled: ${drafts.map((es) => (es.draft?.root ? `${es.name} (root)` : es.name)).join(", ")}`,
-    );
-  const config = loadConfig(modelDir);
-  const rules = operationRules(model, config);
-  // Checked at startup, a mistake stopping it with how to fix it
-  const mockRules = resolveMockRules(model, config.mock, mockRows);
-
-  // Instantiate storage
-  const store = new Store(model, modelDir, log, { mockRows, mockRules });
-
-  // Whichever flavour the model was written in is served verbatim on that protocol's
-  // $metadata; the other one is generated from the model.
-  const metadata = {
-    v2: model.sourceVersion === "2.0" ? metadataXml : emitV2(model),
-    v4: model.sourceVersion === "4.0" ? metadataXml : emitV4(model),
-  };
+  const { model, store, rules, mockRules, metadata, annotationFiles } =
+    loadModel({ modelDir, joins, mockRows, log });
 
   // The model's code for its operations (see handlers.ts): loaded before the first request,
   // into the object the services share
@@ -531,7 +327,7 @@ function createApp({
     // parameters and append a charset, and UI5 looks for IEEE754Compatible=true in the
     // response Content-Type as is.
     const body =
-      typeof result.body === "string" || Buffer.isBuffer(result.body)
+      typeof result.body === "string" || result.body instanceof Uint8Array
         ? result.body
         : responseText(result.body);
     res
@@ -550,7 +346,7 @@ function createApp({
           res,
           service.protocol,
           await service.dispatch(
-            requestMethod(req),
+            methodOf(req.method, req.get("x-http-method")),
             decodeUrl(req.path),
             req.query,
             req.body,

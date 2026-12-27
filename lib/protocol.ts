@@ -110,7 +110,7 @@ export interface Protocol extends LiteralSyntax {
   ): ODataResponse;
 }
 
-// What operations change, by operation name (config.json, see operationRules in app.ts):
+// What operations change, by operation name (config.json, see operation-rules.ts):
 // { ApprovePurchaseOrder: { set: { Status: "Approved" }, messages: [...], delay: 2000,
 // fail: { status: 503, message: "...", every: 3 } } }
 export type Rules = Record<

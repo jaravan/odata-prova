@@ -62,7 +62,7 @@ function liveRules({
   // Whether a change to the mock rules generates the rows again
   regenerate: boolean;
   // The operation rules the services share, whose contents are replaced, and how they're
-  // read from a config (operationRules in app.ts, which checks them)
+  // read from a config (see operation-rules.ts, which checks them)
   operations: { rules: Rules; read: (config: Config) => Rules };
   log: (message: string) => void;
 }): { reload: () => Promise<void>; close: () => void } {

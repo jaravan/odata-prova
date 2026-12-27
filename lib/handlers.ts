@@ -12,9 +12,7 @@
 // Loaded once at startup, before the first request (see ready in app.ts). A handler gets the
 // same input on V2 and V4, and its changes are undone with the request's when it fails.
 
-import fs from "node:fs";
-import path from "node:path";
-import { pathToFileURL } from "node:url";
+import { disk, type ModelFiles } from "./model-files.ts";
 import { configError } from "./config.ts";
 import { suggest } from "./mock-rules.ts";
 import { HttpError } from "./query.ts";
@@ -66,9 +64,9 @@ type Handler = (input: HandlerInput) => unknown;
 type Handlers = Record<string, Handler>;
 
 // The model folder's handlers file, if it has one
-function handlersFile(modelDir: string): string | undefined {
-  const found = FILES.map((name) => path.join(modelDir, name)).filter((file) =>
-    fs.existsSync(file),
+function handlersFile(modelDir: string, files: ModelFiles): string | undefined {
+  const found = FILES.map((name) => files.join(modelDir, name)).filter((file) =>
+    files.exists(file),
   );
   if (found.length > 1)
     throw configError(
@@ -107,13 +105,13 @@ async function loadHandlers(
   modelDir: string,
   model: Model,
   log: (message: string) => void,
+  files: ModelFiles = disk,
 ): Promise<Handlers> {
-  const file = handlersFile(modelDir);
+  const file = handlersFile(modelDir, files);
   if (!file) return {};
   let loaded: { default?: { operations?: unknown } };
   try {
-    const url = `${pathToFileURL(file).href}${imports++ ? `?reload=${imports}` : ""}`;
-    loaded = (await import(url)) as typeof loaded;
+    loaded = (await files.load(file, imports++)) as typeof loaded;
   } catch (e) {
     throw configError(`${file}: ${(e as Error).message}`, { cause: e });
   }
@@ -138,7 +136,7 @@ async function loadHandlers(
   }
   const list = Object.keys(operations);
   log(
-    `  ${path.basename(file)}: ${list.length} ${list.length === 1 ? "operation" : "operations"} (${list.join(", ")})`,
+    `  ${files.basename(file)}: ${list.length} ${list.length === 1 ? "operation" : "operations"} (${list.join(", ")})`,
   );
   return operations as Handlers;
 }

@@ -17,6 +17,7 @@
 //   Date                          "YYYY-MM-DD"
 //   TimeOfDay                     "HH:MM:SS[.fff]"
 
+import { fromBase64, toHex } from "./bytes.ts";
 import type { PrimitiveValue, Property, PropertyValue } from "./model.ts";
 import { HttpError, own } from "./query.ts";
 import { enumValue } from "./types-enums.ts";
@@ -202,7 +203,7 @@ function joinText(value: unknown, prop?: Property): string {
 
 // A binary's bytes in hex: base64 and base64url, padded or not, are spellings of the same ones
 function binaryBytes(text: string): string {
-  return Buffer.from(text, "base64").toString("hex");
+  return toHex(fromBase64(text));
 }
 
 // A value that doesn't fit its type is a 400: storing it anyway would serve it back as null

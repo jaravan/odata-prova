@@ -9,7 +9,6 @@ import {
   joinText,
   propToInternal,
 } from "./types.ts";
-import { randomUUID } from "node:crypto";
 import { HttpError, own } from "./query.ts";
 import { nextETag } from "./etag.ts";
 import type {
@@ -512,7 +511,7 @@ function newKey(
       prop.type === "Edm.Guid" ||
       (prop.type === "Edm.String" && !(Number(prop.maxLength) < 36))
     )
-      key[k] = randomUUID();
+      key[k] = crypto.randomUUID();
     else if (INTEGER_TYPES.includes(prop.type))
       key[k] =
         Math.max(0, ...store.rows(setName).map((r) => Number(r[k]) || 0)) + 1;

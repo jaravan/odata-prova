@@ -5,6 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { start, get } from "./helpers.ts";
 import { writeMockData } from "../lib/mock-data.ts";
+import { inMemory } from "../lib/model-files.ts";
 
 const edmx = (body: string, encoding = "utf-8") =>
   `<?xml version="1.0" encoding="${encoding}"?><edmx:Edmx Version="4.0" xmlns:edmx="http://docs.oasis-open.org/odata/ns/edmx"><edmx:DataServices><Schema Namespace="N" xmlns="http://docs.oasis-open.org/odata/ns/edm">${body}</Schema></edmx:DataServices></edmx:Edmx>`;
@@ -93,5 +94,12 @@ describe("model files", () => {
     it("a string with no MaxLength: every row gets a key", async () => {
       assert.equal((await ids('Type="Edm.String"', 300)).length, 300);
     });
+  });
+
+  it("held in memory: found by any spelling of their path", () => {
+    const memory = inMemory({ "/a/b.xml": "x", "a/c/d.xml": "y" });
+    assert.deepEqual(memory.list("a/"), ["b.xml"]);
+    assert.equal(memory.beside("a/c/d.xml", "../b.xml"), "a/b.xml");
+    assert.ok(memory.exists("a/./c/../b.xml"));
   });
 });

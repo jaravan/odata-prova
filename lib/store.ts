@@ -12,9 +12,8 @@
 
 // One store per model is saved, shared by every protocol that serves it.
 
-import path from "node:path";
-import { createHash } from "node:crypto";
-import { isDeepStrictEqual } from "node:util";
+import { isEqual } from "./equal.ts";
+import { builtin, disk, type ModelFiles } from "./model-files.ts";
 import type {
   EntitySet,
   EntityType,
@@ -78,7 +77,11 @@ function fingerprint(rows: readonly Row[]): string {
   const json = JSON.stringify(rows, (_key, value: unknown) =>
     typeof value === "number" && !Number.isFinite(value) ? `$${value}` : value,
   );
-  return createHash("sha256").update(json).digest("base64url");
+  // Without Node there's no persistence, which keeps them, so the text itself does
+  const crypto = builtin("node:crypto");
+  return crypto
+    ? crypto.createHash("sha256").update(json).digest("base64url")
+    : json;
 }
 
 class Store {
@@ -86,6 +89,8 @@ class Store {
   // Rows by entity set. Private, and handed out read-only (rows, lookup, sets): a change made
   // anywhere but here would escape rollback and persistence.
   private data: Record<string, Row[]>;
+  // What the data files hold that nothing reads, as logged
+  warnings: string[] = [];
   // The entity sets whose rows were generated
   generated: string[];
   // The link sets whose rows were generated (see linkSet in navigations.ts)
@@ -133,7 +138,15 @@ class Store {
     {
       mockRows = 0,
       mockRules = {},
-    }: { mockRows?: number; mockRules?: MockRules } = {},
+      fillColumns = false,
+      files: source = disk,
+    }: {
+      mockRows?: number;
+      mockRules?: MockRules;
+      // Generates values for a property a data file has no column for
+      fillColumns?: boolean;
+      files?: ModelFiles;
+    } = {},
   ) {
     this.model = model;
     this.mockRows = mockRows;
@@ -141,20 +154,31 @@ class Store {
     this.data = {};
     this.generated = [];
     this.generatedLinks = [];
-    const dataDir = path.join(modelDir, "data");
+    const dataDir = source.join(modelDir, "data");
+    const warn = (message: string) => {
+      this.warnings.push(message);
+      log(`  ${message}`);
+    };
+    const missing: Record<string, string[]> = {};
     const files = Object.create(null) as Record<string, string | undefined>;
     for (const es of Object.values(model.entitySets)) {
       const et = model.entityTypes[es.entityType];
-      const { file, rows } = loadSeedFile(dataDir, [
-        es.name,
-        et.fullName,
-        `${et.namespace}-${et.name}`,
-      ]);
+      const { file, rows } = loadSeedFile(
+        dataDir,
+        [es.name, et.fullName, `${et.namespace}-${et.name}`],
+        source,
+      );
       files[es.name] = file;
       const ignored = et.openType ? [] : ignoredColumns(et, rows as Row[]);
       if (ignored.length)
-        log(
-          `  ${file}: ignored, ${et.name} has no such property: ${ignored.join(", ")}`,
+        warn(
+          `${file}: ignored, ${et.name} has no such property: ${ignored.join(", ")}`,
+        );
+      if (fillColumns && rows.length)
+        missing[es.name] = Object.keys(et.properties).filter(
+          (name) =>
+            !et.keys.includes(name) &&
+            !rows.some((row) => own(row, name) !== undefined),
         );
       this.data[es.name] = rows.map((row, i) => {
         try {
@@ -189,9 +213,11 @@ class Store {
         this.generatedFrom[name] = fingerprint(this.data[name]);
     }
 
+    if (mockRows > 0) this.fill(missing, mockRules);
+
     // The link sets, kept like entity sets: a data file's, or generated ones
     for (const set of Object.values(model.linkSets)) {
-      const { file, rows } = linkRows(model, dataDir, set);
+      const { file, rows } = linkRows(model, dataDir, set, source);
       files[set.name] = file;
       this.data[set.name] = rows;
       if (!file && mockRows > 0) {
@@ -201,18 +227,39 @@ class Store {
     }
 
     // What no set read, which is then empty or generated: maybe a typo
-    for (const file of unreadFiles(dataDir, Object.values(files)))
-      log(`  ${file}: ignored, no entity set reads it`);
+    for (const file of unreadFiles(dataDir, Object.values(files), source))
+      warn(`${file}: ignored, no entity set reads it`);
 
     for (const [name, file] of Object.entries(files)) {
       const how = file
-        ? ` from ${path.basename(file)}`
+        ? ` from ${source.basename(file)}`
         : this.generated.includes(name) || this.generatedLinks.includes(name)
           ? " generated (no seed file)"
           : " (no seed file)";
       const what = model.linkSets[name] ? "links" : "rows";
       log(`  ${name}: ${this.data[name].length} ${what}${how}`);
     }
+  }
+
+  // Gives the rows of each set values for the properties named, those it would have without a
+  // data file. A draft column a row has already stays.
+  private fill(missing: Record<string, string[]>, rules: MockRules): void {
+    const sets = Object.keys(missing).filter((name) => missing[name].length);
+    if (!sets.length) return;
+    const all = Object.keys(this.model.entitySets);
+    const none = Object.fromEntries(all.map((name) => [name, [] as Row[]]));
+    const rows = this.generate(all, rules, none);
+    for (const set of sets)
+      for (const name of missing[set]) {
+        if (
+          !rows[set].length ||
+          this.data[set].some((row) => row[name] != null)
+        )
+          continue;
+        this.data[set].forEach(
+          (row, i) => (row[name] = rows[set][i % rows[set].length][name]),
+        );
+      }
   }
 
   // New rows for sets, by rules, built on the other sets' rows as they are now (or data's)
@@ -336,12 +383,12 @@ class Store {
     }
 
     const regenerated = sets.filter(
-      (name) => !isDeepStrictEqual(rows[name], this.data[name]),
+      (name) => !isEqual(rows[name], this.data[name]),
     );
     for (const name of regenerated) this.data[name] = rows[name];
     for (const name of linksOf(regenerated)) {
       const links = generateLinks(model, this.data, model.linkSets[name]);
-      if (isDeepStrictEqual(links, this.data[name])) continue;
+      if (isEqual(links, this.data[name])) continue;
       this.data[name] = links;
       regenerated.push(name);
     }
@@ -671,7 +718,7 @@ class Store {
   private check(undone: Record<string, Row[]>): void {
     const begun = this.begun;
     this.begun = undefined;
-    if (!isDeepStrictEqual(undone, begun))
+    if (!isEqual(undone, begun))
       throw new Error(
         "store audit: a row changed without going through the store",
       );

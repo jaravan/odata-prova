@@ -4,7 +4,7 @@
 // translates the operations for the other protocol, and emit-v2.ts and emit-v4.ts write the
 // Model out as the other protocol's $metadata.
 
-import fs from "node:fs";
+import { disk, text as utf8, type ModelFiles } from "./model-files.ts";
 import { XMLParser, XMLValidator } from "fast-xml-parser";
 import type {
   Container,
@@ -92,14 +92,14 @@ export type Qualify = (name: string) => string;
 // joins: how a navigation without a ReferentialConstraint is joined (see navigations.ts)
 // metadata.xml's text. It's read as UTF-8, or UTF-16 by its byte order mark: PowerShell 5.1's
 // > writes that. The declaration is then changed to what the text is served as.
-function readMetadata(file: string): string {
-  const bytes = fs.readFileSync(file);
+function readMetadata(file: string, files: ModelFiles = disk): string {
+  const bytes = files.read(file);
   const bigEndian = bytes[0] === 0xfe && bytes[1] === 0xff;
   if (!bigEndian && !(bytes[0] === 0xff && bytes[1] === 0xfe))
-    return bytes.toString("utf8");
-  const text = (bigEndian ? Buffer.from(bytes).swap16() : bytes)
-    .subarray(2)
-    .toString("utf16le");
+    return utf8(bytes);
+  const text = new TextDecoder(bigEndian ? "utf-16be" : "utf-16le").decode(
+    bytes,
+  );
   return text.replace(/^(<\?xml[^>]*encoding=["'])utf-16/i, "$1utf-8");
 }
 

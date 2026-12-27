@@ -19,7 +19,7 @@
 //            the spec leaves to the service, and a draft is not required to send one
 //   off      If-Match is ignored; entities still carry their ETags
 
-import { randomBytes, randomUUID } from "node:crypto";
+import { toBase64 } from "./bytes.ts";
 import type { Xml, Qualify } from "./metadata.ts";
 import type {
   EntityType,
@@ -219,15 +219,15 @@ function nextValue(value: PropertyValue, p: Property): PropertyValue {
     case "Edm.Decimal":
       return nextDecimal(String(value ?? 0));
     case "Edm.Guid":
-      return randomUUID();
+      return crypto.randomUUID();
     case "Edm.Binary":
-      return randomBytes(8).toString("base64");
+      return toBase64(crypto.getRandomValues(new Uint8Array(8)));
     case "Edm.String": {
       const length =
         p.maxLength && p.maxLength !== "max" ? Number(p.maxLength) : 32;
       // A short MaxLength leaves few values: draw again until it's a new one
       let next: string;
-      do next = randomUUID().replace(/-/g, "").slice(0, length);
+      do next = crypto.randomUUID().replace(/-/g, "").slice(0, length);
       while (next === value && length > 0);
       return next;
     }

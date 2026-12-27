@@ -33,6 +33,10 @@
       "types": "./dist/lib/app.d.ts",
       "default": "./dist/lib/app.js"
     },
+    "./core": {
+      "types": "./dist/lib/core.d.ts",
+      "default": "./dist/lib/core.js"
+    },
     "./package.json": "./package.json"
   },
   "type": "module",

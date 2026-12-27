@@ -15,8 +15,7 @@
 //   block or written inline on the element, and a later file's an earlier file's, as on SAP
 //   the VAN wins over $metadata
 
-import fs from "node:fs";
-import path from "node:path";
+import { disk, type ModelFiles } from "./model-files.ts";
 import { XMLParser, XMLValidator } from "fast-xml-parser";
 import { inlineAnnotationsIn } from "./annotations-v2.ts";
 import { configError } from "./config.ts";
@@ -85,15 +84,16 @@ function esc(s: string): string {
 const plural = (n: number, noun: string) => `${n} ${noun}${n === 1 ? "" : "s"}`;
 
 // annotations/*.xml, in name order, read as metadata.xml is (UTF-8, or UTF-16 by its BOM)
-function readAnnotationFiles(modelDir: string): AnnotationFile[] {
-  const dir = path.join(modelDir, FOLDER);
-  if (!fs.statSync(dir, { throwIfNoEntry: false })?.isDirectory()) return [];
-  return fs
-    .readdirSync(dir, { withFileTypes: true })
-    .filter((d) => d.isFile() && /\.xml$/i.test(d.name))
-    .map((d) => d.name)
+function readAnnotationFiles(
+  modelDir: string,
+  files: ModelFiles,
+): AnnotationFile[] {
+  const dir = files.join(modelDir, FOLDER);
+  return files
+    .list(dir, false)
+    .filter((name) => /\.xml$/i.test(name))
     .sort() // listing order depends on the filesystem
-    .map((name) => ({ name, xml: readMetadata(path.join(dir, name)) }));
+    .map((name) => ({ name, xml: readMetadata(files.join(dir, name), files) }));
 }
 
 // An edmx 4.0 document with <Annotations> in a <Schema>, or a startup error saying what it is
@@ -417,10 +417,13 @@ function mergeAnnotations(
 
 // The model folder's metadata.xml with its annotation files merged in: what the server, its
 // --explain and odata-prova-mock-data parse
-function readModelXml(modelDir: string): { xml: string; files: MergedFile[] } {
+function readModelXml(
+  modelDir: string,
+  files: ModelFiles = disk,
+): { xml: string; files: MergedFile[] } {
   return mergeAnnotations(
-    readMetadata(path.join(modelDir, "metadata.xml")),
-    readAnnotationFiles(modelDir),
+    readMetadata(files.join(modelDir, "metadata.xml"), files),
+    readAnnotationFiles(modelDir, files),
   );
 }
 

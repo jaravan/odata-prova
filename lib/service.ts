@@ -8,7 +8,7 @@
 // the request to dispatch.ts, which walks the resource path, and saves what it changed.
 // The service keeps what every part of the work shares: the model's lookups,
 // navigations, and a collection's response.
-import { setTimeout as sleep } from "node:timers/promises";
+import { sleep } from "./equal.ts";
 import { HttpError, own } from "./query.ts";
 import { draftMatch, Drafts } from "./draft.ts";
 import { etagOf } from "./etag.ts";

@@ -4,6 +4,7 @@
 // ($ref and $links, see references.ts), a property, a collection, or an entity (see
 // dispatch-answers.ts).
 
+import { utf8 } from "./bytes.ts";
 import { HttpError, checkFormat, decodeUrl, own } from "./query.ts";
 import { parseSegments, parseKey, type Segment } from "./resource-path.ts";
 import { deltaResponse } from "./delta.ts";
@@ -37,7 +38,7 @@ import {
 // percent-encoded, as UTF-8 bytes (a lone surrogate too, as U+FFFD)
 const headerUrl = (url: string) =>
   url.replace(/[^\x21-\x7E]/gu, (c) =>
-    [...Buffer.from(c)]
+    [...utf8(c)]
       .map((b) => `%${b.toString(16).toUpperCase().padStart(2, "0")}`)
       .join(""),
   );

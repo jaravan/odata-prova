@@ -1,6 +1,7 @@
 // v2 response characteristics: the {d: ...} envelope, __metadata/__deferred,
 // /Date()/ timestamps, typed URL literals (datetime'...', guid'...', 12L), $inlinecount
 // instead of $count, and $expand/$select written as slash-separated paths.
+import { fromHex, toBase64 } from "../bytes.ts";
 import type {
   EntityType,
   Literal,
@@ -62,9 +63,7 @@ function matchBareLiteral(
 // A binary literal's text as the base64 values are held in. V2 writes it in hex; what isn't
 // hex is taken as base64, as links this server wrote before it wrote hex.
 function binaryValue(text: string): string {
-  return /^(?:[0-9a-f]{2})*$/i.test(text)
-    ? Buffer.from(text, "hex").toString("base64")
-    : text;
+  return /^(?:[0-9a-f]{2})*$/i.test(text) ? toBase64(fromHex(text)) : text;
 }
 
 // URL / $filter literal -> { value (internal), type }.

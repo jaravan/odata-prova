@@ -13,7 +13,6 @@
 // draftEdit, PATCH on the draft, POST of new draft children, draftPrepare, draftActivate,
 // and DELETE (discarding a draft).
 
-import { randomUUID } from "node:crypto";
 import type {
   AnyNavigation,
   DraftInfo,
@@ -388,7 +387,7 @@ class Drafts {
   newAdmin(): string {
     const time = now();
     const record = {
-      DraftUUID: randomUUID(),
+      DraftUUID: crypto.randomUUID(),
       CreationDateTime: time,
       CreatedByUser: USER,
       DraftIsCreatedByMe: true,
