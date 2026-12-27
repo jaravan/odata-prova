@@ -89,6 +89,8 @@ class Store {
   // Rows by entity set. Private, and handed out read-only (rows, lookup, sets): a change made
   // anywhere but here would escape rollback and persistence.
   private data: Record<string, Row[]>;
+  // What the data files hold that nothing reads, as logged
+  warnings: string[] = [];
   // The entity sets whose rows were generated
   generated: string[];
   // The link sets whose rows were generated (see linkSet in navigations.ts)
@@ -146,6 +148,10 @@ class Store {
     this.generated = [];
     this.generatedLinks = [];
     const dataDir = source.join(modelDir, "data");
+    const warn = (message: string) => {
+      this.warnings.push(message);
+      log(`  ${message}`);
+    };
     const files = Object.create(null) as Record<string, string | undefined>;
     for (const es of Object.values(model.entitySets)) {
       const et = model.entityTypes[es.entityType];
@@ -157,8 +163,8 @@ class Store {
       files[es.name] = file;
       const ignored = et.openType ? [] : ignoredColumns(et, rows as Row[]);
       if (ignored.length)
-        log(
-          `  ${file}: ignored, ${et.name} has no such property: ${ignored.join(", ")}`,
+        warn(
+          `${file}: ignored, ${et.name} has no such property: ${ignored.join(", ")}`,
         );
       this.data[es.name] = rows.map((row, i) => {
         try {
@@ -206,7 +212,7 @@ class Store {
 
     // What no set read, which is then empty or generated: maybe a typo
     for (const file of unreadFiles(dataDir, Object.values(files), source))
-      log(`  ${file}: ignored, no entity set reads it`);
+      warn(`${file}: ignored, no entity set reads it`);
 
     for (const [name, file] of Object.entries(files)) {
       const how = file
