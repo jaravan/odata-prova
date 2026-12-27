@@ -4,8 +4,8 @@
 // Changesets are atomic - one store transaction, rolled back if any part fails -
 // and within one, `$<Content-ID>/Nav` can reference an entity a prior part just created.
 import type { Request, Response } from "express";
-import { setTimeout as sleep } from "node:timers/promises";
 import { toBase64 } from "./bytes.ts";
+import { sleep } from "./equal.ts";
 import { text } from "./model-files.ts";
 import type { ODataResponse } from "./model.ts";
 import { HttpError, decodeUrl, own } from "./query.ts";

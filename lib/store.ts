@@ -12,7 +12,7 @@
 
 // One store per model is saved, shared by every protocol that serves it.
 
-import { isDeepStrictEqual } from "node:util";
+import { isEqual } from "./equal.ts";
 import { builtin, disk, type ModelFiles } from "./model-files.ts";
 import type {
   EntitySet,
@@ -340,12 +340,12 @@ class Store {
     }
 
     const regenerated = sets.filter(
-      (name) => !isDeepStrictEqual(rows[name], this.data[name]),
+      (name) => !isEqual(rows[name], this.data[name]),
     );
     for (const name of regenerated) this.data[name] = rows[name];
     for (const name of linksOf(regenerated)) {
       const links = generateLinks(model, this.data, model.linkSets[name]);
-      if (isDeepStrictEqual(links, this.data[name])) continue;
+      if (isEqual(links, this.data[name])) continue;
       this.data[name] = links;
       regenerated.push(name);
     }
@@ -675,7 +675,7 @@ class Store {
   private check(undone: Record<string, Row[]>): void {
     const begun = this.begun;
     this.begun = undefined;
-    if (!isDeepStrictEqual(undone, begun))
+    if (!isEqual(undone, begun))
       throw new Error(
         "store audit: a row changed without going through the store",
       );

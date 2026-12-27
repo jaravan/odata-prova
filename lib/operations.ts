@@ -3,7 +3,7 @@
 
 import { propToInternal } from "./types.ts";
 import { literalValue } from "./resource-path.ts";
-import { isDeepStrictEqual } from "node:util";
+import { isEqual } from "./equal.ts";
 import { HttpError, decodeUrl, own, splitTopLevel } from "./query.ts";
 import { draftAction } from "./draft.ts";
 import { checkIfMatch, renewETag } from "./etag.ts";
@@ -139,7 +139,7 @@ function overloaded(
       : Object.keys(query).filter((name) => !/^[$!]/.test(name))
   ).sort();
   const match = [op, ...op.overloads].find((o) =>
-    isDeepStrictEqual(o.parameters.map((p) => p.name).sort(), given),
+    isEqual(o.parameters.map((p) => p.name).sort(), given),
   );
   return match
     ? { ...op, parameters: match.parameters, returnType: match.returnType }
