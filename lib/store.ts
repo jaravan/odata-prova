@@ -138,8 +138,15 @@ class Store {
     {
       mockRows = 0,
       mockRules = {},
+      fillColumns = false,
       files: source = disk,
-    }: { mockRows?: number; mockRules?: MockRules; files?: ModelFiles } = {},
+    }: {
+      mockRows?: number;
+      mockRules?: MockRules;
+      // Generates values for a property a data file has no column for
+      fillColumns?: boolean;
+      files?: ModelFiles;
+    } = {},
   ) {
     this.model = model;
     this.mockRows = mockRows;
@@ -152,6 +159,7 @@ class Store {
       this.warnings.push(message);
       log(`  ${message}`);
     };
+    const missing: Record<string, string[]> = {};
     const files = Object.create(null) as Record<string, string | undefined>;
     for (const es of Object.values(model.entitySets)) {
       const et = model.entityTypes[es.entityType];
@@ -165,6 +173,12 @@ class Store {
       if (ignored.length)
         warn(
           `${file}: ignored, ${et.name} has no such property: ${ignored.join(", ")}`,
+        );
+      if (fillColumns && rows.length)
+        missing[es.name] = Object.keys(et.properties).filter(
+          (name) =>
+            !et.keys.includes(name) &&
+            !rows.some((row) => own(row, name) !== undefined),
         );
       this.data[es.name] = rows.map((row, i) => {
         try {
@@ -199,6 +213,8 @@ class Store {
         this.generatedFrom[name] = fingerprint(this.data[name]);
     }
 
+    if (mockRows > 0) this.fill(missing, mockRules);
+
     // The link sets, kept like entity sets: a data file's, or generated ones
     for (const set of Object.values(model.linkSets)) {
       const { file, rows } = linkRows(model, dataDir, set, source);
@@ -223,6 +239,27 @@ class Store {
       const what = model.linkSets[name] ? "links" : "rows";
       log(`  ${name}: ${this.data[name].length} ${what}${how}`);
     }
+  }
+
+  // Gives the rows of each set values for the properties named, those it would have without a
+  // data file. A draft column a row has already stays.
+  private fill(missing: Record<string, string[]>, rules: MockRules): void {
+    const sets = Object.keys(missing).filter((name) => missing[name].length);
+    if (!sets.length) return;
+    const all = Object.keys(this.model.entitySets);
+    const none = Object.fromEntries(all.map((name) => [name, [] as Row[]]));
+    const rows = this.generate(all, rules, none);
+    for (const set of sets)
+      for (const name of missing[set]) {
+        if (
+          !rows[set].length ||
+          this.data[set].some((row) => row[name] != null)
+        )
+          continue;
+        this.data[set].forEach(
+          (row, i) => (row[name] = rows[set][i % rows[set].length][name]),
+        );
+      }
   }
 
   // New rows for sets, by rules, built on the other sets' rows as they are now (or data's)

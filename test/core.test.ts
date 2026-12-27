@@ -200,4 +200,34 @@ describe("odata-prova/core", () => {
       warnings.join("\n"),
     );
   });
+
+  it("fills a property the data file has no column for, when asked to", async () => {
+    const more = {
+      "PO/metadata.xml": files["PO/metadata.xml"].replace(
+        '<Property Name="Supplier"',
+        '<Property Name="Terms" Type="Edm.String" MaxLength="20"/><Property Name="Supplier"',
+      ),
+    };
+    const rows = async (fillColumns: boolean) => {
+      const { handle } = await serve({
+        files: { ...files, ...more },
+        mockRows: 20,
+        fillColumns,
+      });
+      const answer = await handle({
+        method: "GET",
+        url: "/odata/v4/T/PurchaseOrderSet?$select=Terms,Supplier",
+      });
+      return (
+        JSON.parse(String(answer!.body)) as { value: Record<string, unknown>[] }
+      ).value;
+    };
+    const [without, filled] = [await rows(false), await rows(true)];
+    assert.ok(without.every((row) => row.Terms === null));
+    assert.ok(filled.every((row) => row.Terms));
+    assert.deepEqual(
+      filled.map((r) => r.Supplier),
+      without.map((r) => r.Supplier),
+    );
+  });
 });

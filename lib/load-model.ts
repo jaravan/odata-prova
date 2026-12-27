@@ -26,6 +26,7 @@ interface ModelOptions {
   modelDir: string;
   joins: JoinMode;
   mockRows: number;
+  fillColumns?: boolean;
   log: (message: string) => void;
   files?: ModelFiles;
 }
@@ -35,6 +36,7 @@ function loadModel({
   modelDir,
   joins,
   mockRows,
+  fillColumns = false,
   log,
   files = disk,
 }: ModelOptions): {
@@ -71,6 +73,7 @@ function loadModel({
   const store = new Store(model, modelDir, log, {
     mockRows,
     mockRules,
+    fillColumns,
     files,
   });
 

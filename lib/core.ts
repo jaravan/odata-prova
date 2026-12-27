@@ -34,6 +34,9 @@ export interface ServiceOptions {
   etags?: ETagMode;
   joins?: JoinMode;
   pageSize?: number;
+  // With mockRows: a property a data file has no column for gets generated values, rather than
+  // none. For a metadata.xml that's being worked on.
+  fillColumns?: boolean;
 }
 
 export interface ServiceRequest {
@@ -70,6 +73,7 @@ async function createService({
   etags = "lenient",
   joins = "guess",
   pageSize = 0,
+  fillColumns = false,
 }: ServiceOptions): Promise<Service> {
   checkServicePaths(v2Path, v4Path);
   const files = inMemory(given);
@@ -77,6 +81,7 @@ async function createService({
     modelDir,
     joins,
     mockRows,
+    fillColumns,
     log,
     files,
   });
