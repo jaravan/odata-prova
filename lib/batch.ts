@@ -171,9 +171,16 @@ function withContentIds(body: unknown, refs: Record<string, string>): unknown {
 // own resource, answered as it is outside a $batch, not a mistaken reference
 const SERVICE_RESOURCE = /^(?:metadata|batch|all|entity|crossjoin(?:\(.*\))?)$/;
 
-function createBatchHandler(
+// A $batch's answer, for whatever serves it: Express (createBatchHandler) or core.ts
+interface BatchAnswer {
+  status: number;
+  headers: Record<string, string>;
+  body: string;
+}
+
+function createBatchRunner(
   service: ODataService,
-): (req: Request, res: Response) => Promise<void> {
+): (contentType: string, body: string) => Promise<BatchAnswer> {
   const { store, protocol } = service;
 
   // contentIdRefs: { "1": "/odata/v4/Srv/PurchaseOrderSet('x')" } within the current changeset.
@@ -361,9 +368,7 @@ function createBatchHandler(
     return chunks.join("");
   }
 
-  // Express handler for POST $batch (expects express.raw() to have run first).
-  return async (req: Request, res: Response) => {
-    const contentType = req.headers["content-type"] ?? "";
+  return async (contentType, bodyText) => {
     const boundary = extractBoundary(contentType);
     if (!boundary) {
       // OData 4.01's JSON format for $batch, which UI5 doesn't send: its V4 model batches as
@@ -374,15 +379,12 @@ function createBatchHandler(
             "A JSON $batch (OData 4.01) is not supported: send it as multipart/mixed, as UI5 does",
           )
         : protocol.error(400, "Missing multipart boundary on $batch request");
-      res
-        .status(err.status)
-        .set(protocol.headers)
-        .setHeader("Content-Type", err.contentType!); // error() answers JSON
-      res.end(JSON.stringify(err.body));
-      return;
+      return {
+        status: err.status,
+        headers: { ...protocol.headers, "Content-Type": err.contentType! }, // error() answers JSON
+        body: JSON.stringify(err.body),
+      };
     }
-    const bodyText =
-      req.body instanceof Uint8Array ? text(req.body) : String(req.body || "");
     // The whole batch takes one turn in the queue, and runs its parts in order: one outside
     // a changeset is saved before the next runs, and sees what the ones before it saved
     const processedParts = await service.queue.run(async () => {
@@ -425,15 +427,33 @@ function createBatchHandler(
     if (delay) await sleep(delay);
 
     const responseBoundary = `batchresponse_${Math.random().toString(36).slice(2)}`;
-    res
-      .status(200)
-      .set(protocol.headers)
-      .setHeader(
-        "Content-Type",
-        `multipart/mixed;boundary=${responseBoundary}`,
-      );
-    res.end(buildBatchResponseBody(processedParts, responseBoundary));
+    return {
+      status: 200,
+      headers: {
+        ...protocol.headers,
+        "Content-Type": `multipart/mixed;boundary=${responseBoundary}`,
+      },
+      body: buildBatchResponseBody(processedParts, responseBoundary),
+    };
   };
 }
 
-export { createBatchHandler };
+// Express handler for POST $batch (expects express.raw() to have run first)
+function createBatchHandler(
+  service: ODataService,
+): (req: Request, res: Response) => Promise<void> {
+  const run = createBatchRunner(service);
+  return async (req, res) => {
+    const { status, headers, body } = await run(
+      req.headers["content-type"] ?? "",
+      req.body instanceof Uint8Array ? text(req.body) : String(req.body || ""),
+    );
+    res.status(status);
+    // Not res.set(), which would add a charset to the Content-Type
+    for (const [name, value] of Object.entries(headers))
+      res.setHeader(name, value);
+    res.end(body);
+  };
+}
+
+export { createBatchHandler, createBatchRunner };
