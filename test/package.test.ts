@@ -3,16 +3,20 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 
-// The package's API is lib/app.ts and nothing else (see "Using it in code" in
+// The package's API is lib/app.ts and lib/core.ts, nothing else (see "Using it in code" in
 // docs/architecture.md): package.json's exports leaves every other file internal.
 const pkg = JSON.parse(
   fs.readFileSync(path.join(import.meta.dirname, "..", "package.json"), "utf8"),
 );
 
 describe("package exports", () => {
-  it("only the package itself (lib/app.ts, built) and its package.json", () => {
+  it("only the package itself (lib/app.ts, built), core and its package.json", () => {
     assert.deepEqual(pkg.exports, {
       ".": { types: "./dist/lib/app.d.ts", default: "./dist/lib/app.js" },
+      "./core": {
+        types: "./dist/lib/core.d.ts",
+        default: "./dist/lib/core.js",
+      },
       "./package.json": "./package.json",
     });
     // main and types, for tools that don't read exports, say the same
