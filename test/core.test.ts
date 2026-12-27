@@ -201,6 +201,25 @@ describe("odata-prova/core", () => {
     );
   });
 
+  it("tells what the metadata declares", async () => {
+    const { model } = await serve({ files: example });
+    const { namespace, name } = model.container;
+    assert.equal(
+      `${namespace}.${name}`,
+      "com.example.po.PurchaseOrderSrv_Entities",
+    );
+    const type =
+      model.entityTypes[model.entitySets.PurchaseOrderSet.entityType];
+    assert.equal(type.properties.Supplier.name, "Supplier");
+    for (const { targetType } of Object.values(type.navigations))
+      assert.ok(model.entityTypes[targetType], targetType);
+    assert.ok(
+      model.operationViews["4.0"].bound.some(
+        (op) => op.fullName === "com.example.po.ApprovePurchaseOrder",
+      ),
+    );
+  });
+
   it("fills a property the data file has no column for, when asked to", async () => {
     const more = {
       "PO/metadata.xml": files["PO/metadata.xml"].replace(

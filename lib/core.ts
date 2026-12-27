@@ -12,7 +12,6 @@ import {
   protocols,
 } from "./load-model.ts";
 import { inMemory, text } from "./model-files.ts";
-import type { Model } from "./model.ts";
 import type { JoinMode } from "./navigations.ts";
 import { HttpError, decodeUrl, serviceUrlPath } from "./query.ts";
 import { Queue } from "./queue.ts";
@@ -54,8 +53,34 @@ export interface ServiceResponse {
   body?: string | Uint8Array;
 }
 
+// What the metadata declares, by name. Written out rather than taken from model.ts, whose types
+// are internal: they may change in any release, and what's here can't.
+export interface ServiceModel {
+  // By qualified name ("Namespace.Name"), what's inherited included
+  entityTypes: Readonly<Record<string, ServiceEntityType>>;
+  // entityType: its type's qualified name
+  entitySets: Readonly<Record<string, { name: string; entityType: string }>>;
+  container: { namespace: string; name: string };
+  // As the metadata declares them, and as each protocol serves them
+  operations: ServiceOperations;
+  operationViews: Readonly<Record<"2.0" | "4.0", ServiceOperations>>;
+}
+
+export interface ServiceEntityType {
+  properties: Readonly<Record<string, { name: string }>>;
+  // targetType: the qualified name of the type it leads to
+  navigations: Readonly<Record<string, { name: string; targetType: string }>>;
+  // SiblingEntity and DraftAdministrativeData of a draft-enabled type
+  draftNavigations?: ServiceEntityType["navigations"];
+}
+
+// The bound actions and functions
+export interface ServiceOperations {
+  bound: readonly { fullName: string }[];
+}
+
 export interface Service {
-  model: Model;
+  model: ServiceModel;
   // What looks like a mistake in the files: also in the log
   warnings: string[];
   // undefined: the URL is neither service's
@@ -195,4 +220,4 @@ function parseBody(body: string): unknown {
 }
 
 export { createService };
-export type { ETagMode, JoinMode, Model };
+export type { ETagMode, JoinMode };
