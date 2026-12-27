@@ -531,7 +531,7 @@ function createApp({
     // parameters and append a charset, and UI5 looks for IEEE754Compatible=true in the
     // response Content-Type as is.
     const body =
-      typeof result.body === "string" || Buffer.isBuffer(result.body)
+      typeof result.body === "string" || result.body instanceof Uint8Array
         ? result.body
         : responseText(result.body);
     res

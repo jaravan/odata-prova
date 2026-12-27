@@ -5,6 +5,8 @@
 // and within one, `$<Content-ID>/Nav` can reference an entity a prior part just created.
 import type { Request, Response } from "express";
 import { setTimeout as sleep } from "node:timers/promises";
+import { toBase64 } from "./bytes.ts";
+import { text } from "./model-files.ts";
 import type { ODataResponse } from "./model.ts";
 import { HttpError, decodeUrl, own } from "./query.ts";
 import { isObject, keepLongNumbers } from "./types.ts";
@@ -133,13 +135,14 @@ function renderHttpResponsePart(
   if (result.status !== 204 && result.body !== undefined) {
     headers += `Content-Type: ${result.contentType || "application/json"}\r\n`;
     // A multipart body is text, so bytes go in it as base64 and say so
-    if (Buffer.isBuffer(result.body))
+    if (result.body instanceof Uint8Array)
       headers += "Content-Transfer-Encoding: base64\r\n";
-    bodyText = Buffer.isBuffer(result.body)
-      ? result.body.toString("base64")
-      : typeof result.body === "string"
-        ? result.body
-        : JSON.stringify(result.body);
+    bodyText =
+      result.body instanceof Uint8Array
+        ? toBase64(result.body)
+        : typeof result.body === "string"
+          ? result.body
+          : JSON.stringify(result.body);
   }
   return `HTTP/1.1 ${result.status} ${STATUS_TEXT[result.status] || ""}\r\n${headers}\r\n${bodyText}`;
 }
@@ -323,7 +326,7 @@ function createBatchHandler(
   // Turns a result's body to text, leaving the rows behind it to be freed, and returns its size
   function asText(result: ODataResponse): number {
     if (result.status === 204 || result.body === undefined) return 0;
-    if (Buffer.isBuffer(result.body)) return result.body.length;
+    if (result.body instanceof Uint8Array) return result.body.length;
     if (typeof result.body !== "string")
       result.body = responseText(result.body);
     return (result.body as string).length;
@@ -378,9 +381,8 @@ function createBatchHandler(
       res.end(JSON.stringify(err.body));
       return;
     }
-    const bodyText = Buffer.isBuffer(req.body)
-      ? req.body.toString("utf8")
-      : String(req.body || "");
+    const bodyText =
+      req.body instanceof Uint8Array ? text(req.body) : String(req.body || "");
     // The whole batch takes one turn in the queue, and runs its parts in order: one outside
     // a changeset is saved before the next runs, and sees what the ones before it saved
     const processedParts = await service.queue.run(async () => {

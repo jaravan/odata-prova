@@ -1,6 +1,7 @@
 // What answers a request where its resource path ends (see handle in dispatch.ts): a
 // property or its value, a $count, a collection, or an entity, read or written.
 
+import { fromBase64 } from "./bytes.ts";
 import { specialFloat, withPrecision } from "./types.ts";
 import { HttpError, checkSelect, newNode, own } from "./query.ts";
 import { checkIfMatch, notModified, renewETag } from "./etag.ts";
@@ -143,7 +144,7 @@ function propertyRequest(
     return {
       status: 200,
       contentType: "application/octet-stream",
-      body: Buffer.from(String(value), "base64"),
+      body: fromBase64(String(value)),
     };
   if (wantValue)
     return {
