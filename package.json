@@ -78,8 +78,5 @@
     "testcontainers": "12.2.4",
     "typescript": "6.0.3",
     "typescript-eslint": "8.79.0"
-  },
-  "resolutions": {
-    "archiver-utils/glob": "^15.0.0"
   }
 }
